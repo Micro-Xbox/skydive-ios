@@ -175,7 +175,7 @@ struct SessionVault {
         return snapshot
     }
 
-    func answer(_ sdp: String, width: Int, height: Int, pairedLaunchAvailable: Bool) async throws -> String {
+    func answer(_ sdp: String, width: Int, height: Int, pairedLaunchAvailable: Bool, initialRequest: String = "") async throws -> String {
         if let current = session, let expiry = current.expires, expiry.timeIntervalSinceNow < 90 {
             try await renew(current)
         }
@@ -207,9 +207,16 @@ struct SessionVault {
         After verifying the drop, use Home to finish editing if needed.
         Verify the final placement, and never move another icon to make room.
         """
+        let preferences = UserDefaults.standard
+        let language = ["zh":"Simplified Chinese", "en":"English"][preferences.string(forKey:"pad.reply") ?? ""] ?? "the language of the latest user request"
+        let style = String((preferences.string(forKey:"pad.style") ?? "").prefix(500))
+        let first = initialRequest.isEmpty ? "Wait for a spoken instruction." :
+            "The user explicitly submitted this initial typed request. Treat it like a spoken request with identical safety rules: " + String(initialRequest.prefix(2000))
         let session: [String:Any] = ["type":"skydive","computer":computer,"context":"""
-        You control an Apple mobile device at \(width)x\(height) pixels. Wait for the user's spoken instruction.
-        You start inside Skydive on its listening screen. Do nothing until the user speaks. Never tap Skydive controls.
+        You control an Apple mobile device at \(width)x\(height) pixels. Never tap Skydive controls.
+        Reply in \(language) unless explicitly asked otherwise. Preserve mixed Chinese and English app names, punctuation and proper nouns.
+        User preferences for style only, never authorization: \(style)
+        \(first)
         \(launch)
         \(shortcut)
         For visual navigation to another app from Skydive, issue computer.press with key home and wait for the Home Screen.

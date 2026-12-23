@@ -4,6 +4,13 @@ import CellUse
 enum GlideInputError: Error { case edgeTap, unsupportedText }
 
 struct GlideCursor {
+    static func minimumGap(_ setting: String?) -> Double {
+        switch setting {
+        case "slow": 0.42
+        case "fast": 0
+        default: 0.12
+        }
+    }
     var tapBounds = 0.055...0.95
     let width: Int
     let height: Int

@@ -18,6 +18,10 @@ struct AccountUsage: Decodable {
         }
         var remaining: String { (1-used_percent/100).formatted(.percent.precision(.fractionLength(0...2))) }
     }
+    let plan_type: String?
+    var highestUsage: Double? {
+        windows.filter { Double($0.reset_at) > Date().timeIntervalSince1970 }.map(\.used_percent).max()
+    }
     let rate_limit: Limits
     var windows: [Window] {
         [rate_limit.primary_window,rate_limit.secondary_window].compactMap { $0 }.filter {

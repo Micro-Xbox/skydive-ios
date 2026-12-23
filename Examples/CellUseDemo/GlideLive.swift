@@ -151,6 +151,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private(set) var issue: ControlIssue? {
         didSet { activity.setIssue(issue) }
     }
+    var microphoneSnapshot: UInt64 { streaming ? capture?.waveformSnapshot ?? 0 : 0 }
+    private(set) var sessionStart = Date()
+    private var openingRequest = ""
     private(set) var inputs = 0
     @ObservationIgnored private let activity = SessionActivity()
     private var run: Task<Void,Never>?
@@ -414,6 +417,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         diagnostics.finish(end)
         if let usageAccount { diagnostics.measureEnd(usageAccount) }
         needsUnmute = false
+        openingRequest = ""
         active = false; connected = false; generation = UUID()
         armed = false; paused = false
         audioMonitor?.cancel(); audioMonitor = nil; audioReady = false
@@ -443,11 +447,13 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         message = end == .stopped || end == .hangup ? "" : reason
     }
 
-    func start(_ model: ProbeModel, _ account: GlideAccount, meter: Task<AccountUsage?,Never>, tappedAt: Double) {
+    func start(_ model: ProbeModel, _ account: GlideAccount, meter: Task<AccountUsage?,Never>, tappedAt: Double, request: String = "") {
         guard !active, model.canArmControlDemo, let session = model.session,
               let frame = model.latestFrame, let orientation = PadScreen.orientation(frame) else {
             message = "Connect the device and keep the screen orientation steady."; return
         }
+        openingRequest = request
+        sessionStart = Date()
         active = true; message = "Connecting…"; device = session
         frameModel = model
         origin = ProcessInfo.processInfo.systemUptime
@@ -531,7 +537,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         try await pc.setLocalDescription(offer)
         for _ in 0..<150 where pc.iceGatheringState != .complete { try await Task.sleep(for:.milliseconds(20)) }
         try Task.checkCancellation()
-        let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available())
+        let request = openingRequest
+        openingRequest = ""
+        let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available(),initialRequest:request)
         try Task.checkCancellation()
         try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer))
         for _ in 0..<750 where data.readyState != .open { try await Task.sleep(for:.milliseconds(20)) }
@@ -838,6 +846,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 guard feedback.accepts(arrival:arrival,kind:kind) else {
                     issue = .oldView
                     throw GlideError("Waiting for a command based on the new screen.")
+                }
+                // Pace separate commands only. Never stretch a held contact or shorten frame checks.
+                if !touching, ["computer.click","computer.scroll","computer.text","computer.press"].contains(kind) {
+                    let gap = GlideCursor.minimumGap(UserDefaults.standard.string(forKey:"pad.pace"))
+                    let remaining = gap - Date().timeIntervalSince(lastAction)
+                    if remaining > 0 { try await Task.sleep(for:.seconds(min(gap,remaining))) }
                 }
                 // The server can batch a tap and subsequent typing. Give the next
                 // frame time to arrive instead of rejecting all but the first input.
