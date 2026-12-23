@@ -1,0 +1,27 @@
+name: Verify archived iPad IPA
+on:
+  push:
+    branches: [ci/verify-ipa-79]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51320107690
+          artifact-ids: 17658471026
+          path: artifact
+          merge-multiple: true
+      - name: Verify IPA contents and digest
+        run: |
+          python3 Scripts/verify-ipa.py artifact/cell-use-demo-unsigned.ipa
+          unzip -l artifact/cell-use-demo-unsigned.ipa | grep -E 'zh-Hans|Assets.car|appex/Info.plist'
