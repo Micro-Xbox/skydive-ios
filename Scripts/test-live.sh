@@ -17,6 +17,23 @@ var cursor = GlideCursor(width:720,height:1500)
     do { _ = try cursor.decode(body); fatalError("Unexpectedly accepted command") } catch {}
 }
 rejected(["type":"computer.click"])
+precondition(GlideCursor.minimumGap("slow") > GlideCursor.minimumGap(nil))
+precondition(GlideCursor.minimumGap("fast") == 0)
+precondition(GlideCursor.minimumGap("unknown") == GlideCursor.minimumGap("balanced"))
+let mixed = "搜索 iPad Pro，打开设置。"
+precondition(SessionNote(.reply,mixed)?.text == mixed)
+do {
+    _ = try cursor.decode(["type":"computer.text","text":mixed])
+    fatalError("Unicode must not be reported as keyboard delivery")
+} catch GlideInputError.unsupportedText {}
+var tablet = GlideCursor(width:720,height:1000)
+tablet.tapBounds = 0.03...0.97
+let allowedTap = try tablet.decode(["type":"computer.click","x":360.0,"y":30.0])
+precondition(allowedTap == .tap(x:0.5,y:0.03))
+do {
+    _ = try tablet.decode(["type":"computer.click","x":360.0,"y":29.0])
+    fatalError("Unsafe edge tap")
+} catch GlideInputError.edgeTap {}
 try check(#"{"type":"computer.move","x":{"absolute":340},"y":750}"#,nil)
 try check(#"{"type":"computer.click","x":{"relative":20}}"#,.tap(x:0.5,y:0.5))
 try check(#"{"type":"computer.text","text":"hello"}"#,.typeText("hello"))

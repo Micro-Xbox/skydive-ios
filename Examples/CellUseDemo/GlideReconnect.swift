@@ -70,7 +70,7 @@ enum GlideReconnectError: Error {
         else { status = "Ready" }
         let size = latestFrame.map { "\($0.image.width)×\($0.image.height)" } ?? "none"
         let path = String(describing: routeSnapshot.path)
-        return "Build 78 · \(status)\nRoute: \(path) · Frames: \(receivedFrameCount) · \(size) · Touch: \(inputReady ? "ready" : "pending")"
+        return "Build 79 · \(status)\nRoute: \(path) · Frames: \(receivedFrameCount) · \(size) · Touch: \(inputReady ? "ready" : "pending")"
     }
 
     func waitForPhone(_ selected: DeviceSummary) async throws {
