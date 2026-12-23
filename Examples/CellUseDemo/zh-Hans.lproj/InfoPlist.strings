@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "在你启动实时会话后，Skydive 会将语音分享给 OpenAI。";
+"NSLocalNetworkUsageDescription" = "Skydive 通过本地网络发现并配对本机，以便你用语音操控设备。";

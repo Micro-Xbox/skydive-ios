@@ -1,0 +1,195 @@
+import SwiftUI
+
+struct PadPreferences: View {
+    @AppStorage("pad.language") var language = ""
+    @AppStorage("pad.reply") var reply = ""
+    @AppStorage("pad.style") var style = ""
+    @AppStorage("pad.pace") var pace = "balanced"
+    @AppStorage("pad.size") var size = 17.0
+    @AppStorage("pad.theme") var theme = ""
+    @AppStorage("pad.blue") var blue = false
+    @AppStorage("pad.solid") var solid = false
+
+    var body: some View {
+        Form {
+            Section("Language") {
+                Picker("Interface", selection:$language) {
+                    Text("System").tag("")
+                    Text("简体中文").tag("zh-Hans")
+                    Text("English").tag("en")
+                }
+                Picker("Reply language", selection:$reply) {
+                    Text("Match request").tag("")
+                    Text("简体中文").tag("zh")
+                    Text("English").tag("en")
+                }
+                TextField("Reply preferences",text:$style,axis:.vertical)
+                    .lineLimit(1...4)
+                    .onChange(of:style) { _, value in
+                        if value.count > 500 { style = String(value.prefix(500)) }
+                    }
+                Text("Saved on this device and sent to OpenAI each session. Avoid sensitive details.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Local action speed") {
+                Picker("Pacing",selection:$pace) {
+                    Text("Deliberate").tag("slow")
+                    Text("Balanced").tag("balanced")
+                    Text("Fast").tag("fast")
+                }.pickerStyle(.segmented)
+                Text("Model and inference speed unavailable. Screen checks remain enabled.").font(.footnote)
+            }
+            Section("Captions") {
+                Picker("Appearance",selection:$theme) {
+                    Text("System").tag("")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                }
+                Toggle("Blue text",isOn:$blue)
+                Toggle("Solid background",isOn:$solid)
+                Stepper("Aa · \(Int(size)) pt",value:$size,in:14...30)
+            }
+            Button("Restore defaults") {
+                language = ""; reply = ""; style = ""; pace = "balanced"
+                size = 17; theme = ""; blue = false; solid = false
+            }
+        }.navigationTitle("Interaction")
+    }
+}
+
+private struct AudioBloom: View {
+    let live: GlideLive
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.scenePhase) private var phase
+    @State private var level: CGFloat = 0
+    var body: some View {
+        let follows = live.streaming && phase == .active && !reduce
+        SkydiveBloom(size:42,listening:live.streaming,visible:follows)
+            .scaleEffect(x:1 + level * 0.09,y:1 + level * 0.18)
+            .saturation(live.paused ? 0.25 : 1)
+            .overlay(alignment:.bottomTrailing) {
+                if live.issue != nil { Image(systemName:"exclamationmark.circle.fill").foregroundStyle(.orange) }
+                else if live.paused { Image(systemName:"pause.circle.fill") }
+            }
+            .task(id:follows) {
+                level = 0
+                guard follows else { return }
+                var meter = VoiceMeter()
+                while !Task.isCancelled {
+                    let next = CGFloat(meter.sample(live.microphoneSnapshot).max() ?? 0) / 8
+                    if next != level {
+                        withAnimation(.easeOut(duration:next > level ? 0.10 : 0.24)) { level = next }
+                    }
+                    do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
+                }
+            }
+    }
+}
+
+struct PadSession: View {
+    let live: GlideLive
+    let account: GlideAccount
+    let title: String
+    let detail: String
+    let togglePause: () -> Void
+    let openReply: () -> Void
+    let openSettings: () -> Void
+    let start: (String) -> Void
+    @State private var expanded = false
+    @State private var draft = ""
+    @State private var confirm = false
+    @State private var usage: AccountUsage?
+    @AppStorage("pad.size") private var size = 17.0
+    @AppStorage("pad.blue") private var blue = false
+    @AppStorage("pad.solid") private var solid = false
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var phase
+
+    private var caption: some View {
+        HStack(spacing:10) {
+            Button {
+                if live.note != nil { openReply() } else { expanded.toggle() }
+            } label: {
+                VStack(spacing:3) {
+                    Text(LocalizedStringKey(title)).font(.caption.bold())
+                    if !detail.isEmpty {
+                        Group {
+                            if live.note != nil && !live.paused && !live.quietInput { Text(verbatim:detail) }
+                            else { Text(LocalizedStringKey(detail)) }
+                        }.font(.system(size:size)).lineLimit(expanded ? 8 : 3)
+                            .foregroundStyle(blue ? Color.blue : Color.primary)
+                            .privacySensitive()
+                    }
+                }
+            }
+            Button { live.stop() } label: {
+                Image(systemName:"stop.fill").font(.caption).foregroundStyle(.white)
+                    .frame(width:28,height:28).background(.black,in:Circle()).frame(width:44,height:44)
+            }.accessibilityLabel("Stop session").keyboardShortcut(".",modifiers:.command)
+        }
+        .padding(.leading,16).padding(.trailing,4).padding(.vertical,5)
+        .background {
+            if solid { RoundedRectangle(cornerRadius:24).fill(Color(uiColor:.secondarySystemBackground)) }
+            else { RoundedRectangle(cornerRadius:24).fill(.regularMaterial) }
+        }.shadow(color:.black.opacity(0.09),radius:8,y:3)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing:8) {
+                Button { expanded.toggle() } label: {
+                    AudioBloom(live:live).frame(width:60,height:56).contentShape(Rectangle())
+                }.accessibilityLabel("Skydive")
+                if live.active {
+                    caption
+                    if let peak = usage?.highestUsage, peak >= 90 {
+                        Text(LocalizedStringKey(peak >= 100 ? "Usage limit reached" : "Usage above 90%"))
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
+                    if live.connected {
+                        Button(action:togglePause) {
+                            Text(LocalizedStringKey(live.needsUnmute ? "Unmute and resume" : live.paused ? "Resume" : "Pause"))
+                        }.keyboardShortcut("p",modifiers:[.command,.shift])
+                        .frame(minHeight:44)
+                    }
+                    if expanded {
+                        HStack {
+                            Text("Local session")
+                            Text(live.sessionStart,style:.timer).monospacedDigit().fixedSize()
+                            Text("Actions: \(live.inputs)")
+                        }.font(.footnote)
+                        Text("Sharing stops when paused or ended.").font(.footnote)
+                    }
+                } else if expanded {
+                    Button("Start session") { start("") }.buttonStyle(.borderedProminent)
+                    TextField("Initial text request",text:$draft,axis:.vertical)
+                        .lineLimit(1...5).textFieldStyle(.roundedBorder).privacySensitive()
+                    Button("Start with text") { confirm = true }
+                        .disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || draft.count > 2000)
+                    HStack(spacing:30) {
+                        Button("Replies",action:openReply)
+                        Button("Settings",action:openSettings)
+                    }.padding(.top)
+                }
+            }.buttonStyle(.plain).frame(maxWidth:460).padding()
+                .frame(maxWidth:.infinity)
+        }
+        .alert("Share screen and microphone?",isPresented:$confirm) {
+            Button("Start with text") { start(draft); draft = "" }
+            Button("Cancel",role:.cancel) {}
+        } message: {
+            Text("Your request, screen and microphone will be shared with OpenAI until paused or stopped.")
+        }
+        .task(id:live.active && phase == .active) {
+            usage = nil
+            guard live.active && phase == .active else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for:.seconds(60)) } catch { return }
+                let snapshot = await account.usage()
+                guard !Task.isCancelled else { return }
+                usage = snapshot
+            }
+        }
+        .onChange(of:live.active) { _,_ in expanded = false; draft = "" }
+    }
+}

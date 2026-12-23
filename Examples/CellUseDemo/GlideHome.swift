@@ -100,7 +100,7 @@ struct GlideHome: View {
         else { share = true }
     }
 
-    private func startSession() {
+    private func startSession(request: String = "") {
         guard reconnect == nil, !live.active, account.signedIn else { return }
         problem = ""
         let tap = ProcessInfo.processInfo.systemUptime
@@ -116,7 +116,7 @@ struct GlideHome: View {
                     if !model.closing { await model.stop() }
                     return
                 }
-                live.start(model,account,meter:meter,tappedAt:tap)
+                live.start(model,account,meter:meter,tappedAt:tap,request:request)
             } catch {
                 guard !Task.isCancelled else { return }
                 switch error as? GlideReconnectError {
@@ -138,7 +138,28 @@ struct GlideHome: View {
         }
     }
 
-    var body: some View {
+    @AppStorage("pad.language") private var language = ""
+    @AppStorage("pad.theme") private var theme = ""
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    @ViewBuilder private var surface: some View {
+        if isPad && (live.active || (canStart && account.signedIn && reconnect == nil && !account.busy && problem.isEmpty && live.message.isEmpty)) {
+            PadSession(live:live,account:account,title:title,detail:subtitle,togglePause:{
+                if live.paused { live.resumeFromButton(model) } else { live.pause() }
+            },openReply:{
+                if let note = live.note {
+                    if let saved = inbox.items.first, saved.note == note { inbox.open(saved.id) }
+                    else { showReply = true }
+                } else { inbox.open() }
+            },openSettings:{ settings = true },start:{ request in
+                if request.isEmpty { beginSharing() } else { startSession(request:request) }
+            })
+        } else {
+            onboarding
+        }
+    }
+
+    private var onboarding: some View {
         GeometryReader { geo in
             let compact = geo.size.height < 690 || textSize >= .xxLarge
             let content = VStack(spacing:0) {
@@ -164,10 +185,10 @@ struct GlideHome: View {
                     .scaleEffect(reduceMotion ? 1 : (live.streaming ? 1.055 : (live.active || reconnect != nil ? 0.96 : 1)))
                     .animation(reduceMotion ? nil : .spring(duration:0.45,bounce:0.19),value:live.streaming)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.22),value:live.active || reconnect != nil)
-                Text(title).font(.system(size:30,weight:.bold)).tracking(-0.9).padding(.top,compact ? 16 : 40)
+                Text(LocalizedStringKey(title)).font(.system(size:30,weight:.bold)).tracking(-0.9).padding(.top,compact ? 16 : 40)
                     .contentTransition(.opacity)
                     .animation(reduceMotion ? nil : .easeInOut(duration:0.2),value:title)
-                Text(verbatim:subtitle)
+                Text(LocalizedStringKey(subtitle))
                     .lineLimit(live.note == nil ? nil : 3)
                     .privacySensitive(live.note != nil)
                     .contentTransition(.opacity)
@@ -204,9 +225,9 @@ struct GlideHome: View {
                     }.buttonStyle(.plain).padding(.top,22)
                 }
                 if !live.active && !account.busy && reconnect == nil {
-                    if !problem.isEmpty { Text(problem).foregroundStyle(.red).padding(.top,16) }
+                    if !problem.isEmpty { Text(LocalizedStringKey(problem)).foregroundStyle(.red).padding(.top,16) }
                     else if !live.message.isEmpty && account.signedIn {
-                        Text(live.message).font(.subheadline).foregroundStyle(.secondary).padding(.top,14)
+                        Text(LocalizedStringKey(live.message)).font(.subheadline).foregroundStyle(.secondary).padding(.top,14)
                     }
                 }
                 Spacer(minLength:compact ? 16 : 40)
@@ -221,7 +242,7 @@ struct GlideHome: View {
                         else if reconnect == nil && !account.busy && account.signedIn && canStart {
                             Image(systemName:"waveform").font(.title3.weight(.semibold))
                         }
-                        Text(actionTitle).font(.headline)
+                        Text(LocalizedStringKey(actionTitle)).font(.headline)
                     }
                     .foregroundStyle(.white)
                     .padding(.horizontal,20).padding(.vertical,15)
@@ -259,7 +280,11 @@ struct GlideHome: View {
         }
         .multilineTextAlignment(.center).foregroundStyle(ink).tint(blue)
         .background(LinearGradient(colors:[Color(red:0.88,green:0.94,blue:1),Color(red:0.98,green:0.99,blue:1)],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
-        .preferredColorScheme(.light)
+    }
+
+    var body: some View {
+        surface
+        .preferredColorScheme(!isPad || theme == "light" ? .light : theme == "dark" ? .dark : nil)
         .sensoryFeedback(.impact(weight:.light,intensity:0.75),trigger:live.connected) { was, now in !was && now }
         .sensoryFeedback(.impact(weight:.medium,intensity:0.85),trigger:live.connected) { was, now in was && !now }
         .onChange(of:live.note) { _, note in if note == nil { showReply = false } }
@@ -328,6 +353,7 @@ struct GlideHome: View {
             model.sceneChanged(isBackground:phase == .background, streamingAudio:live.streaming)
             if phase == .active { handleShortcut() }
         }
+        .environment(\.locale,language.isEmpty ? Locale.autoupdatingCurrent : Locale(identifier:language))
     }
 }
 
@@ -365,6 +391,9 @@ private struct SkydiveSettings: View {
     var body: some View {
         NavigationStack {
             Form {
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    NavigationLink("Interaction") { PadPreferences() }
+                }
                 Section {
                     Button { destination = .phone } label: {
                         Label("Phone control",systemImage:"iphone")
@@ -484,10 +513,13 @@ private struct RunDetails: View {
                 if account.signedIn {
                     Section("Account usage") {
                         if let usage {
+                            LabeledContent("Plan",value:usage.plan_type ?? "—")
+                            Text("Absolute quota unavailable. Percentages are per window.").font(.footnote)
                             ForEach(usage.windows.indices,id:\.self) { i in
                                 let window = usage.windows[i]
                                 VStack(alignment:.leading,spacing:5) {
                                     LabeledContent(window.label,value:window.remaining + " left")
+                                    LabeledContent("Used",value:(window.used_percent/100).formatted(.percent.precision(.fractionLength(0...2))))
                                     ProgressView(value:100-window.used_percent,total:100)
                                     Text("Resets " + Date(timeIntervalSince1970:Double(window.reset_at)).formatted(date:.abbreviated,time:.shortened))
                                         .font(.caption).foregroundStyle(.secondary)
@@ -623,6 +655,10 @@ private struct RunDetails: View {
                 await diagnostics.waitForUsage()
                 history = diagnostics.history()
                 measuring = false
+                while account.signedIn && !Task.isCancelled {
+                    do { try await Task.sleep(for:.seconds(60)) } catch { return }
+                    usage = await account.usage()
+                }
             }
             .refreshable { usage = await account.usage() }
             .toolbar { Button("Done") { dismiss() } }
