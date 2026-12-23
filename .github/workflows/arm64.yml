@@ -28,10 +28,6 @@ jobs:
           done
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          if xcodebuild -version | grep '^Xcode 26'; then
-            sed -i '' 's|^python3 Scripts/bootstrap.py$|python3 Scripts/bootstrap.py \&\& bash Scripts/prepare-xcode26.sh|' Scripts/build-macos.sh
-            sed -i '' 's/\^Xcode 27/^Xcode 26/' Scripts/build-macos.sh
-          fi
       - run: |
           brew install xcodegen ripgrep
           if ! command -v rustup; then
@@ -39,12 +35,40 @@ jobs:
             sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
-      - uses: actions/cache@v4
+      - name: Verify dependencies and prepare toolchain
+        run: |
+          python3 Scripts/test-bootstrap.py
+          python3 Scripts/bootstrap.py
+          if xcodebuild -version | grep '^Xcode 26'; then
+            bash Scripts/prepare-xcode26.sh
+          else
+            xcodebuild -version | grep '^Xcode 27'
+          fi
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: actions/cache/restore@v4
+        id: rust
         with:
           path: .build/glide-pairing/Rust/.build/cargo
-          key: ffi-${{ runner.arch }}-${{ hashFiles('dependencies.json', 'Scripts/build-glide-pairing.sh', 'Scripts/prepare-xcode26.sh') }}
-      - run: bash Scripts/build-macos.sh
+          key: ffi-${{ runner.arch }}-${{ hashFiles('dependencies.json', 'Scripts/build-glide-pairing.sh', 'Scripts/prepare-xcode26.sh', 'project.yml') }}
+      - run: RUSTUP_TOOLCHAIN=1.95.0 bash Scripts/build-glide-pairing.sh
+      - uses: actions/cache/save@v4
+        if: steps.rust.outputs.cache-hit != 'true'
+        with:
+          path: .build/glide-pairing/Rust/.build/cargo
+          key: ${{ steps.rust.outputs.cache-primary-key }}
+      - run: xcodegen generate --spec project.yml
+      - run: xcodebuild -resolvePackageDependencies -project CellUseDemo.xcodeproj -scheme CellUseDemo
+      - name: Compile device application and extensions
+        shell: bash
+        run: |
+          xcodebuild -quiet -project CellUseDemo.xcodeproj -scheme CellUseDemo -skipMacroValidation \
+            -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .build/DerivedData \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log || {
+              grep -m 20 'error:' build.log || true
+              exit 1
+            }
+      - run: python3 Scripts/package-unsigned.py
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
