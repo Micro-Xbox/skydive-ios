@@ -132,7 +132,11 @@ final class ContinuedWork {
         }
         Task { [weak self] in
             do {
+                #if compiler(>=6.4)
                 try await BGTaskScheduler.shared.submitTaskRequest(request)
+                #else
+                try BGTaskScheduler.shared.submit(request)
+                #endif
                 guard let self, self.identifier == id else {
                     BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: id)
                     return
