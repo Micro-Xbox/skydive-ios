@@ -1,0 +1,46 @@
+name: ARM64 IPA
+on:
+  push:
+    branches: [ci/free-arm64-ipa]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [xcode-27, macos-26-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          ls /Applications | grep Xcode
+          for app in /Applications/Xcode_27*.app; do
+            if [[ -d "$app" ]]; then sudo xcode-select -s "$app/Contents/Developer"; fi
+          done
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          if xcodebuild -version | grep '^Xcode 26'; then
+            sed -i '' 's/27\.0/26.0/g' project.yml Runtime/Package.swift
+            sed -i '' 's/\^Xcode 27/^Xcode 26/' Scripts/build-macos.sh
+          fi
+      - run: |
+          brew install xcodegen ripgrep
+          if ! command -v rustup; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
+            sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
+          fi
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+      - run: bash Scripts/build-macos.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: Skydive-${{ matrix.runner }}
+          path: .build/cell-use-demo-unsigned.ipa
+          if-no-files-found: error
