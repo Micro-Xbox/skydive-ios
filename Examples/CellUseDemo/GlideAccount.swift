@@ -208,7 +208,7 @@ struct SessionVault {
         Verify the final placement, and never move another icon to make room.
         """
         let session: [String:Any] = ["type":"skydive","computer":computer,"context":"""
-        You control an iPhone in portrait at \(width)x\(height) pixels. Wait for the user's spoken instruction.
+        You control an Apple mobile device at \(width)x\(height) pixels. Wait for the user's spoken instruction.
         You start inside Skydive on its listening screen. Do nothing until the user speaks. Never tap Skydive controls.
         \(launch)
         \(shortcut)

@@ -176,6 +176,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var checking = false
     private var generation = UUID()
     private var device: DeviceSession?
+    private var inputOrientation: ScreenOrientation = .portrait
     private var originalSize = CGSize.zero
     @ObservationIgnored private let launcher = PairedLauncher()
     private var failedLaunches = Set<QuickLaunch>()
@@ -443,8 +444,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
 
     func start(_ model: ProbeModel, _ account: GlideAccount, meter: Task<AccountUsage?,Never>, tappedAt: Double) {
         guard !active, model.canArmControlDemo, let session = model.session,
-              let frame = model.latestFrame, frame.image.height > frame.image.width else {
-            message = "Connect your iPhone in portrait first."; return
+              let frame = model.latestFrame, let orientation = PadScreen.orientation(frame) else {
+            message = "Connect the device and keep the screen orientation steady."; return
         }
         active = true; message = "Connecting…"; device = session
         frameModel = model
@@ -452,6 +453,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         failedInputs = 0; frameTime = .distantPast; lastAction = .distantPast
         failedLaunches.removeAll()
         leftApp = false; checking = false; inputs = 0; receipts.removeAll()
+        inputOrientation = orientation
         originalSize = CGSize(width:frame.image.width,height:frame.image.height)
         cursor = GlideCursor(width:720,height:2*Int((360*originalSize.height/originalSize.width).rounded()))
         let id = generation
@@ -571,7 +573,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     let reason: ControlIssue?
                     if quietInput { reason = .silent }
                     else if checking { reason = .safety }
-                    else if let frame, frame.metadata.orientation != .portrait { reason = .orientation }
+                    else if let frame, PadScreen.orientation(frame) != inputOrientation { reason = .orientation }
                     else if !model.inputReady { reason = .touch }
                     else if state == .paused { reason = .screen }
                     else { reason = nil }
@@ -588,7 +590,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     return
                 case .paused:
                     // A late frame must not erase the cursor between down and up.
-                    if !model.inputReady || (frame != nil && frame?.metadata.orientation != .portrait) {
+                    if !model.inputReady || (frame != nil && frame.flatMap({ PadScreen.orientation($0) }) != inputOrientation) {
                         cancelContact()
                         if frameTime != .distantPast {
                             transition = UUID()
@@ -729,7 +731,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     }
 
     private func valid(_ f: RemoteDisplayFrame) -> Bool {
-        f.metadata.orientation == .portrait && f.image.width == Int(originalSize.width) &&
+        PadScreen.orientation(f) == inputOrientation && f.image.width == Int(originalSize.width) &&
         f.image.height == Int(originalSize.height) && (0...1.5).contains(-f.metadata.receivedAt.timeIntervalSinceNow)
     }
 
@@ -882,8 +884,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         }
                         try Task.checkCancellation()
                         guard transition == current, streaming, leftApp, model.backgrounded, model.inputReady,
-                              model.session?.id == device.id else { throw GlideError("Touch interrupted.") }
-                        try await device.command(CellUseRuntime.nativeCommand(event,width:Int(originalSize.width),height:Int(originalSize.height)))
+                              model.session?.id == device.id, model.latestFrame.map(valid) == true else { throw GlideError("Touch interrupted.") }
+                        try await device.command(PadScreen.command(event,size:originalSize,orientation:inputOrientation))
                     }
                     try Task.checkCancellation()
                     guard transition == current else { throw GlideError("Touch interrupted.") }
@@ -972,7 +974,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         model.session?.id == device.id && Date().timeIntervalSince(self.frameTime) < 1.5 &&
                         model.latestFrame.map(self.valid) == true
                     },send:{ event in
-                        try await device.command(CellUseRuntime.nativeCommand(event,width:Int(size.width),height:Int(size.height)))
+                        try await device.command(PadScreen.command(event,size:size,orientation:self.inputOrientation))
                     },sleep:{ delay in try await Task.sleep(for:.seconds(delay * pace)) })
                     try Task.checkCancellation()
                     inputs += 1; lastAction = Date()

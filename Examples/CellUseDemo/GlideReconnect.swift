@@ -57,6 +57,22 @@ enum GlideReconnectError: Error {
         }
     }
 
+    var setupReport: String {
+        let status: String
+        if !initialized { status = "Preparing device services" }
+        else if !discoveryActive && !hasSession { status = "Starting local discovery" }
+        else if !connecting && !hasSession { status = "Waiting for a reachable paired device" }
+        else if !hasSession { status = "Opening device services" }
+        else if latestFrame == nil { status = "Waiting for the first screenshot" }
+        else if !inputReady { status = "Waiting for touch input" }
+        else if let frame = latestFrame, PadScreen.orientation(frame) == nil { status = "Screen orientation or aspect ratio mismatch" }
+        else if !readyToStream { status = "Waiting for a fresh screenshot and control readiness" }
+        else { status = "Ready" }
+        let size = latestFrame.map { "\($0.image.width)×\($0.image.height)" } ?? "none"
+        let path = String(describing: routeSnapshot.path)
+        return "Build 77 · \(status)\nRoute: \(path) · Frames: \(receivedFrameCount) · \(size) · Touch: \(inputReady ? "ready" : "pending")"
+    }
+
     func waitForPhone(_ selected: DeviceSummary) async throws {
         let deadline = ContinuousClock.now.advanced(by:.seconds(25))
         var requested = false
@@ -76,7 +92,7 @@ enum GlideReconnectError: Error {
             if requested && readyToStream { continue }
             try await Task.sleep(for:.milliseconds(40))
         }
-        if hasSession, let frame = latestFrame, frame.metadata.orientation != .portrait {
+        if hasSession, let frame = latestFrame, PadScreen.orientation(frame) == nil {
             throw GlideReconnectError.portrait
         }
         throw GlideReconnectError.unavailable

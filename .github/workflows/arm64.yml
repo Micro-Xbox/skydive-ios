@@ -1,7 +1,7 @@
 name: ARM64 IPA
 on:
   push:
-    branches: [ci/sidestore-localdevvpn]
+    branches: [ci/ipad-localvpn]
   workflow_dispatch:
 permissions:
   contents: read

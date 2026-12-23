@@ -14,6 +14,7 @@ struct PhoneSetup: View {
     @State private var stage: Stage = .welcome
     @State private var work: Task<Void,Never>?
     @State private var issue = ""
+    @State private var report = ""
     @State private var openSettings = false
     @State private var retryPair = false
     @State private var tools = false
@@ -37,7 +38,7 @@ struct PhoneSetup: View {
         case .pair: "Pair this iPhone"
         case .pairing: model.pairingCode != nil ? "Your pairing code" : "Preparing your code"
         case .choose: "Which iPhone is this?"
-        case .finding: "Checking your iPhone"
+        case .finding: "Checking your device"
         case .ready: "You’re all set"
         case .failed: "Let’s try again"
         }
@@ -50,7 +51,7 @@ struct PhoneSetup: View {
         case .pairing:
             return model.pairingCode == nil ? "Stay here until your six-digit code appears." : "Remember these digits before you switch to Settings. Only enter them on this iPhone."
         case .choose: return "Choose only the iPhone you’re holding."
-        case .finding: return "Keep Wi-Fi on and hold your phone upright. Skydive is checking the screen and touch controls."
+        case .finding: return "Keep Wi-Fi on and the screen unlocked. Checking screen capture and touch controls."
         case .ready: return "Your iPhone is connected. Screen sharing with OpenAI starts only when you start a live session."
         case .failed: return issue
         }
@@ -95,6 +96,10 @@ struct PhoneSetup: View {
                                 .accessibilityLabel("LocalDevVPN Device IP")
                         }
                     }.card()
+                }
+                if stage == .finding || (stage == .failed && !report.isEmpty) {
+                    Text(stage == .finding ? model.setupReport : report)
+                        .font(.footnote.monospacedDigit()).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 }
                 instructions
             }.padding(.horizontal,24).padding(.vertical,20).frame(maxWidth:.infinity)
@@ -232,6 +237,7 @@ struct PhoneSetup: View {
     }
 
     private func begin(forcePair:Bool = false) {
+        report = ""
         stage = .starting
         openSettings = false
         retryPair = false
@@ -300,6 +306,11 @@ struct PhoneSetup: View {
         } catch {
             guard !Task.isCancelled else { return }
         }
+        let status = model.setupReport
+        await model.refreshRouteDiagnostics()
+        guard !Task.isCancelled else { return }
+        report = status + "\n" + model.routeMessage
+        if let failure = model.lastFailure { report += "\n" + String(describing:failure).prefix(100) }
         if model.hasSession || model.connecting { await model.stop() }
         guard !Task.isCancelled else { return }
         explain("Skydive couldn’t reach this iPhone. Check your VPN and Device IP. Keep Wi-Fi on, unlock your phone and check Local Network in Skydive’s settings.",settings:true)
@@ -319,7 +330,7 @@ struct PhoneSetup: View {
             fail("Reconnect your iPhone to Xcode on your Mac once to prepare it for control, then try again.")
         case .needsPairing,.pairingTimedOut,.pairingRejected,.incorrectPairingCode,.corruptPairingRecord,.peerAuthenticationFailed:
             fail("Start pairing again. Select Skydive in Developer Mode and enter the latest code.",pair:true)
-        case .decoderFailed,.mediaStalled: fail("Hold this iPhone upright, unlock it and try again.")
+        case .decoderFailed,.mediaStalled: fail("Keep the device unlocked and the screen orientation steady, then try again.")
         default: fail(fallback,settings:settings,pair:pair)
         }
     }
