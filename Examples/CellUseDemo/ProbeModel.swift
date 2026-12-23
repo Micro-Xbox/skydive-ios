@@ -310,10 +310,32 @@ final class ProbeModel {
         })
     }
 
+    var usesExternalVPN: Bool { !UserDefaults.standard.bool(forKey: "glide.embeddedVPN") }
+
+    func devicePeer() throws -> String {
+        let standard = TunnelConfiguration.standard.deviceAddress
+        let address = usesExternalVPN ? UserDefaults.standard.string(forKey: "glide.externalPeer") ?? standard : standard
+        return try ConnectionRoute(mode: .localVPN, peer: address).peerHost
+    }
+
+    func connectPhoneRoute() async throws {
+        let peer = try devicePeer()
+        if !usesExternalVPN {
+            try await localConnection.connect(displayName: "Skydive")
+        }
+        try Task.checkCancellation()
+        if initialized && vpnPeer != peer {
+            guard !pairing, !connecting, !closing, !hasSession, !applyingRoute else { throw GlideReconnectError.busy }
+            vpnPeer = peer
+            await applyRoute()
+        }
+    }
+
     func prepare() async {
         guard !initialized else { return }
         routeMode = .localVPN
-        vpnPeer = TunnelConfiguration.standard.deviceAddress
+        guard let peer = try? devicePeer() else { return }
+        vpnPeer = peer
         await configureClient()
     }
 

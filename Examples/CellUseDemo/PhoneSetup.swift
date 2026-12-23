@@ -9,6 +9,8 @@ struct PhoneSetup: View {
     @Bindable var model: ProbeModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("glide.connectedOnce") private var returning = false
+    @AppStorage("glide.embeddedVPN") private var embeddedVPN = false
+    @AppStorage("glide.externalPeer") private var externalPeer = "10.7.0.1"
     @State private var stage: Stage = .welcome
     @State private var work: Task<Void,Never>?
     @State private var issue = ""
@@ -82,6 +84,18 @@ struct PhoneSetup: View {
                     Text(detail).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 }.multilineTextAlignment(.center)
                 if busy && !(stage == .pairing && model.pairingCode != nil) { ProgressView().accessibilityLabel(title) }
+                if stage == .welcome || stage == .failed {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("Use built-in VPN", isOn: $embeddedVPN)
+                        if !embeddedVPN {
+                            Text("Turn on LocalDevVPN and keep it connected. Enter its Device IP, not the Tunnel IP.")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            TextField("Device IP", text: $externalPeer)
+                                .textFieldStyle(.roundedBorder).keyboardType(.decimalPad)
+                                .accessibilityLabel("LocalDevVPN Device IP")
+                        }
+                    }.card()
+                }
                 instructions
             }.padding(.horizontal,24).padding(.vertical,20).frame(maxWidth:.infinity)
         }
@@ -144,7 +158,7 @@ struct PhoneSetup: View {
         case .welcome, .starting:
             VStack(spacing:18) {
                 item("network","Local network","Tap Allow so Skydive can find this iPhone.")
-                item("shield","VPN configuration","Tap Allow to connect Skydive to this phone. This can replace another active VPN. Your regular internet traffic stays outside Skydive.")
+                if embeddedVPN { item("shield","VPN configuration","Tap Allow to connect Skydive to this phone. This can replace another active VPN. Your regular internet traffic stays outside Skydive.") }
             }.card()
         case .pair, .pairing:
             if let code = model.pairingCode, stage == .pairing {
@@ -212,7 +226,7 @@ struct PhoneSetup: View {
 
     private func disconnect() {
         work?.cancel()
-        model.localConnection.disconnect()
+        if embeddedVPN { model.localConnection.disconnect() }
         stage = .welcome
         work = Task { await model.stop() }
     }
@@ -224,9 +238,17 @@ struct PhoneSetup: View {
         work = Task {
             if model.hasSession || model.agentRun != nil || model.initialized { await model.stop() }
             guard !Task.isCancelled else { return }
-            do { try await model.localConnection.connect(displayName:"Skydive") }
+            guard (try? model.devicePeer()) != nil else {
+                fail("Check the private IPv4 Device IP shown in LocalDevVPN.")
+                return
+            }
+            do { try await model.connectPhoneRoute() }
             catch {
-                if !Task.isCancelled { fail("Allow Skydive to add a VPN configuration. If another VPN is active, pause it first.") }
+                if !Task.isCancelled {
+                    let e = error as NSError
+                    let hint = embeddedVPN ? "Check VPN permissions or turn off Use built-in VPN for LocalDevVPN." : "Check LocalDevVPN and its Device IP."
+                    fail("\(hint) (\(e.domain) \(e.code))")
+                }
                 return
             }
             guard !Task.isCancelled else { return }
@@ -280,7 +302,7 @@ struct PhoneSetup: View {
         }
         if model.hasSession || model.connecting { await model.stop() }
         guard !Task.isCancelled else { return }
-        explain("Skydive couldn’t reach this iPhone. Keep Wi-Fi on, unlock your phone and check Local Network in Skydive’s settings.",settings:true)
+        explain("Skydive couldn’t reach this iPhone. Check your VPN and Device IP. Keep Wi-Fi on, unlock your phone and check Local Network in Skydive’s settings.",settings:true)
     }
 
     private func fail(_ text:String,settings:Bool = false,pair:Bool = false) {
