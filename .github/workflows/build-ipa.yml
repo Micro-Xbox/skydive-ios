@@ -1,0 +1,43 @@
+name: Build Skydive IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check environment
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install dependencies
+        run: |
+          brew install xcodegen ripgrep
+          rustup default stable
+
+      - name: Prepare config
+        run: |
+          cp Config/Local.xcconfig.example Config/Local.xcconfig
+
+      - name: Build
+        run: bash Scripts/build-macos.sh
+
+      - name: Package IPA
+        run: |
+          APP=$(find "$PWD" "$HOME/Library/Developer/Xcode/DerivedData" -type d -path '*/Release-iphoneos/*.app' 2>/dev/null | head -n 1)
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry Skydive.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Skydive-IPA
+          path: Skydive.ipa
