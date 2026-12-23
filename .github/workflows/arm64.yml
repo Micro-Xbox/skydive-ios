@@ -49,6 +49,7 @@ jobs:
           python3 Scripts/bootstrap.py
           if xcodebuild -version | grep '^Xcode 26'; then
             bash Scripts/prepare-xcode26.sh
+            sed -i '' 's/throws(NativeSessionFailure) -> Void = { _ in/throws(NativeSessionFailure) -> Void = { (_: NativeRemoteSessionRequest) async throws(NativeSessionFailure) -> Void in/' .build/devicehub/Packages/DeviceHubKit/Sources/DeviceHubTransport/NativeSessionLifecycle.swift
           else
             xcodebuild -version | grep '^Xcode 27'
           fi
