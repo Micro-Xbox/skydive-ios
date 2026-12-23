@@ -66,13 +66,13 @@ jobs:
           path: .build/glide-pairing/Rust/.build/cargo
           key: ${{ steps.rust.outputs.cache-primary-key }}
       - run: xcodegen generate --spec project.yml
-      - run: xcodebuild -resolvePackageDependencies -project CellUseDemo.xcodeproj -scheme CellUseDemo
+      - run: xcodebuild -resolvePackageDependencies -derivedDataPath .build/DerivedData -project CellUseDemo.xcodeproj -scheme CellUseDemo
       - name: Compile device application and extensions
         shell: bash
         run: |
           xcodebuild -quiet -project CellUseDemo.xcodeproj -scheme CellUseDemo -skipMacroValidation \
             -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath .build/DerivedData \
-            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log || {
+            ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log || {
               grep -m 20 'error:' build.log || true
               exit 1
             }
