@@ -11,9 +11,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [xcode-27, macos-26-intel]
+        runner: [macos-26-intel]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,7 +29,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           if xcodebuild -version | grep '^Xcode 26'; then
-            sed -i '' 's/27\.0/26.0/g' project.yml Runtime/Package.swift
+            sed -i '' 's|^python3 Scripts/bootstrap.py$|python3 Scripts/bootstrap.py \&\& bash Scripts/prepare-xcode26.sh|' Scripts/build-macos.sh
             sed -i '' 's/\^Xcode 27/^Xcode 26/' Scripts/build-macos.sh
           fi
       - run: |
@@ -37,6 +40,10 @@ jobs:
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           xcrun -sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+      - uses: actions/cache@v4
+        with:
+          path: .build/glide-pairing/Rust/.build/cargo
+          key: ffi-${{ runner.arch }}-${{ hashFiles('dependencies.json', 'Scripts/build-glide-pairing.sh', 'Scripts/prepare-xcode26.sh') }}
       - run: bash Scripts/build-macos.sh
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
