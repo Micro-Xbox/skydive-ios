@@ -29,7 +29,15 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
       - run: |
-          brew install xcodegen ripgrep
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o gen.zip
+          curl -fsSL --retry 3 https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-apple-darwin.tar.gz -o rg.tar.gz
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  gen.zip" | shasum -a 256 -c -
+          echo "aa9183b0e0bfac03c5818895ad18b75001c402d230063898abfe5a58cd413caa  rg.tar.gz" | shasum -a 256 -c -
+          unzip -q gen.zip
+          tar xzf rg.tar.gz
+          dirname "$(find "$PWD" -type f -name xcodegen | head -1)" >> "$GITHUB_PATH"
+          echo "$PWD/ripgrep-16.0.0-x86_64-apple-darwin" >> "$GITHUB_PATH"
           if ! command -v rustup; then
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup-init.sh
             sh /tmp/rustup-init.sh -y --profile minimal --no-modify-path
