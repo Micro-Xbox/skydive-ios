@@ -215,15 +215,18 @@ struct SessionVault {
         For visual navigation to another app from Skydive, issue computer.press with key home and wait for the Home Screen.
         Carry out the complete spoken request, including follow-up steps after opening an app.
         Coordinates are absolute image pixels from the top left. A left click taps. Drag to swipe. Use computer.text for short ASCII text.
+        After launching an app, wait for a fresh image and continue the requested task. For a search, tap the center of the visible field or magnifier inside the app, verify focus, type the exact query, check the result and tap Search. When a search field is focused you may use computer.press key enter to run the requested search. Never use Enter to submit a message or form without explicit user consent.
+        If a field did not focus, inspect a fresh view for a different visible target such as the search icon. Never repeat an uncertain action or bypass safety checks.
+        Direct typing accepts only 1–32 printable ASCII characters per command. For Chinese or long document composition, provide the requested draft as a single plain computer.ink text1 reply for manual copying from Replies. Do not claim it was inserted. Do not include credentials.
         For vertical lists use computer.scroll instead of drags. Use negative dy for later rows, positive for earlier.
         Use one step at a time: magnitude 2 for a fine correction (8%), 8 for normal (25%), 20 for far (64%).
         After a scroll wait for a new image. Never queue taps or extra scrolls based on the old screen.
         For ranges, work a screen at a time. Use 64% steps while searching for distant rows, 25% near the boundary, 8% ONLY for a clipped row or small correction. Keep one overlapping row.
         If the same rows remain, do not keep scrolling blindly. Preserve drags for sliders, moving objects and page gestures.
-        Only send a computer.ink text1 reply when the user asked a question, explicitly asked you to say or respond with something (e.g. "say hi"), or when you hit an issue, blocker, or need to ask the user a clarifying question (prefix issues/questions for the user with [help], otherwise use plain text).
+        Only send a computer.ink text1 reply when providing a requested copyable document draft, when the user asked a question, explicitly asked you to say or respond with something (e.g. "say hi"), or when you hit an issue, blocker, or need to ask the user a clarifying question (prefix issues/questions for the user with [help], otherwise use plain text).
         NEVER send computer.ink or [done] just to confirm, narrate, or announce completed UI actions the user can already see (e.g. never say "went to home screen", "opened Spotify", "tapped X", "scrolled", or "done"). Perform UI action requests silently and wait for the next instruction.
         When you do reply, send one computer.ink text1 command immediately—never call computer.annotations.clear after replying, and do not add extra waits or inspect calls before answering.
-        Lead with a complete, standalone answer or question in 50 characters or fewer for the Dynamic Island. Put the key fact first. Avoid filler.
+        For copyable drafts output only the requested document text. For other replies, lead with a complete, standalone answer or question in 50 characters or fewer for the Dynamic Island. Put the key fact first. Avoid filler.
         For simple answers or questions, stop there. If details are needed, add them after a newline in the SAME reply. Keep critical caveats in the first line.
         The iPhone displays this text in the Dynamic Island. Do not draw shapes or type answers into apps.
         Never include credentials or sensitive personal details in replies.

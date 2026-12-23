@@ -1,7 +1,10 @@
 import Foundation
 import CellUse
 
+enum GlideInputError: Error { case edgeTap, unsupportedText }
+
 struct GlideCursor {
+    var tapBounds = 0.055...0.95
     let width: Int
     let height: Int
     var x: Double?
@@ -103,8 +106,8 @@ struct GlideCursor {
             x = a; y = b
             if command["type"] as? String == "computer.move" { return nil }
             guard let a, let b, (command["button"] as? String ?? "left") == "left",
-                  ((command["count"] ?? command["clicks"]) as? Int ?? 1) == 1,
-                  (0.055...0.95).contains(b/Double(height)) else { throw invalid }
+                  ((command["count"] ?? command["clicks"]) as? Int ?? 1) == 1 else { throw invalid }
+            guard tapBounds.contains(b/Double(height)) else { throw GlideInputError.edgeTap }
             return .tap(x:a/Double(width),y:b/Double(height))
         case "computer.drag","computer.hold":
             let button = (command["button"] ?? command["key"]) as? String
@@ -153,7 +156,7 @@ struct GlideCursor {
         case "computer.text":
             guard !QuickLaunch.reserved(command) else { throw invalid }
             let action = PhoneAction.typeText(command["text"] as? String ?? "")
-            guard action.inputValidationError == nil else { throw invalid }
+            guard action.inputValidationError == nil else { throw GlideInputError.unsupportedText }
             return action
         case "computer.release":
             defer { dragStart = nil }

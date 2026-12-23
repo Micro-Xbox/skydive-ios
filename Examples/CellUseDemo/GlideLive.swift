@@ -177,6 +177,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var generation = UUID()
     private var device: DeviceSession?
     private var inputOrientation: ScreenOrientation = .portrait
+    private var tapBounds = 0.055...0.95
     private var originalSize = CGSize.zero
     @ObservationIgnored private let launcher = PairedLauncher()
     private var failedLaunches = Set<QuickLaunch>()
@@ -453,6 +454,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         failedInputs = 0; frameTime = .distantPast; lastAction = .distantPast
         failedLaunches.removeAll()
         leftApp = false; checking = false; inputs = 0; receipts.removeAll()
+        tapBounds = PadScreen.tapBounds()
         inputOrientation = orientation
         originalSize = CGSize(width:frame.image.width,height:frame.image.height)
         cursor = GlideCursor(width:720,height:2*Int((360*originalSize.height/originalSize.width).rounded()))
@@ -848,6 +850,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 guard transition == current, streaming, leftApp == model.backgrounded,
                       frameTime > max(lastAction,shareAfter) else { throw GlideError("Screen changed.") }
                 issue = actionKind == .unknown ? .unsupported : .invalidAction
+                cursor.tapBounds = tapBounds
                 let verticalDrag = cursor.isVerticalDrag
                 if kind == "computer.wait" || kind == "computer.sleep" {
                     let seconds = (body["duration"] ?? body["seconds"]) as? Double ?? ((body["ms"] as? Double ?? 250) / 1000)
@@ -933,6 +936,18 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     lastAction = Date()
                     shareAfter = lastAction.addingTimeInterval(0.35)
                     frameTime = .distantPast
+                } else if kind == "computer.press",
+                          let key = (body["key"] as? String)?.lowercased(),
+                          ["enter","return"].contains(key), body["character"] == nil,
+                          body["modifiers"] == nil || (body["modifiers"] as? [Any])?.isEmpty == true {
+                    issue = checking ? .safetyCheck : .inputUnavailable
+                    guard !checking, leftApp, model.backgrounded, let device, model.inputReady,
+                          model.session?.id == device.id, model.latestFrame.map(valid) == true,
+                          Date().timeIntervalSince(frameTime) < 1.5 else { throw GlideError("Return unavailable.") }
+                    issue = .deliveryFailed
+                    try await device.command(.keyTap(.return, modifiers: []))
+                    inputs += 1
+                    lastAction = Date()
                 } else if GlideCursor.requestsHome(body) {
                     issue = checking ? .safetyCheck : .inputUnavailable
                     guard !checking, let device, model.session?.id == device.id, model.inputReady,
@@ -1008,6 +1023,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             } catch {
                 try Task.checkCancellation()
                 cancelContact()
+                if let inputError = error as? GlideInputError {
+                    switch inputError {
+                    case .edgeTap: issue = .edgeTap
+                    case .unsupportedText: issue = .unsupportedText
+                    }
+                }
                 if let delivery = error as? PhoneInputDelivery.Failure {
                     switch delivery {
                     case .contextChanged: issue = .contextChanged
@@ -1017,6 +1038,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 diagnostics.record(actionKind,issue,since:began,arrival:arrival,scroll:scrollStep,link:linkPath,pickupMs:pickupMs,serviceMs:serviceMs)
                 if launch == nil && streaming && arrival >= acceptingNotesSince && !checking {
                     switch issue {
+                    case .edgeTap: display(SessionNote(.help,"Tap too close to the screen edge. Try the center of the field."))
+                    case .unsupportedText: display(SessionNote(.help,"Direct typing supports 1–32 ASCII characters. Request a draft in Replies and copy it."))
                     case .unsupported, .invalidAction: display(SessionNote(.help,"I can’t perform that action on this iPhone."))
                     case .deliveryFailed, .inputUnavailable: display(SessionNote(.help,"I couldn’t control this screen. Try again."))
                     case .frameTimeout: display(SessionNote(.help,"I couldn’t see an updated screen."))

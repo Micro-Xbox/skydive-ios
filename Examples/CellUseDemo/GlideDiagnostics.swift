@@ -16,7 +16,7 @@ struct GlideReport: Codable, Sendable {
     }
     enum Result: String, Codable {
         case accepted, processed, ended, paused, oldView, frameTimeout, screenChanged, safetyCheck
-        case controlChanged, unreadable
+        case controlChanged, unreadable, edgeTap, unsupportedText
         case inputUnavailable, invalidAction, unsupported, deliveryFailed, contextChanged
     }
     enum LinkPath: String, Codable {

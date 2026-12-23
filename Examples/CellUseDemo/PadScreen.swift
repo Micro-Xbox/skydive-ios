@@ -7,6 +7,22 @@ import CellUseRuntime
 // Screenshot metadata distinguishes aspect ratios but cannot identify which
 // landscape edge is up. Resolve the digitizer origin using UIKit's fixed space.
 @MainActor enum PadScreen {
+    // Only taps use the measured insets. Swipes keep their wider edge exclusions.
+    static func tapBounds() -> ClosedRange<Double> {
+        let fallback = 0.055...0.95
+        guard UIDevice.current.userInterfaceIdiom == .pad,
+              let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive && $0.session.role == .windowApplication }),
+              let window = scene.keyWindow else { return fallback }
+        let screen = scene.screen.bounds
+        guard abs(window.bounds.height-screen.height)<2, abs(window.bounds.width-screen.width)<2,
+              screen.height > 0 else { return fallback }
+        let top = max(28, window.safeAreaInsets.top + 4)
+        let bottom = max(24, window.safeAreaInsets.bottom + 4)
+        guard top + bottom < screen.height else { return fallback }
+        return Double(top/screen.height)...Double(1-bottom/screen.height)
+    }
+
     static func orientation(_ frame: RemoteDisplayFrame) -> ScreenOrientation? {
         let w = frame.image.width, h = frame.image.height
         guard UIDevice.current.userInterfaceIdiom == .pad else {
