@@ -304,6 +304,40 @@ private final class Events: NSObject, RTCDataChannelDelegate {
 
 
     private weak var usageAccount: GlideAccount?
+    @ObservationIgnored private var usageMonitor: Task<Void,Never>?
+    private(set) var usage: AccountUsage?
+    private(set) var usageReadAt: Date?
+    private(set) var modelReport = SessionModelReport()
+
+    private func observeUsage(_ initial: Task<AccountUsage?,Never>) {
+        usageMonitor?.cancel()
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let call = generation
+        usageMonitor = Task { [weak self] in
+            var sample = await initial.value
+            while !Task.isCancelled, self?.generation == call, self?.active == true {
+                self?.usage = sample
+                self?.usageReadAt = sample == nil ? nil : Date()
+                self?.updateUsageWarning()
+                do { try await Task.sleep(for:.seconds(60)) } catch { return }
+                guard !Task.isCancelled, self?.generation == call,
+                      let account = self?.usageAccount else { return }
+                sample = await account.usage()
+            }
+        }
+    }
+
+    private func updateUsageWarning() {
+        guard connected else { return }
+        let text: String?
+        switch usage?.warning {
+        case .near: text = String(localized:"Account window at least 90% used")
+        case .reached: text = String(localized:"Account window limit reached")
+        case nil: text = nil
+        }
+        activity.setUsageWarning(text)
+    }
+
     private var armed = false
     var streaming: Bool { connected && armed }
 
@@ -524,7 +558,13 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         activity.end(issue:failureIssue)
         issue = nil
         diagnostics.finish(end)
+        usageMonitor?.cancel()
+        usageMonitor = nil
+        usage = nil
+        usageReadAt = nil
+        modelReport = SessionModelReport()
         if let usageAccount { diagnostics.measureEnd(usageAccount) }
+        usageAccount = nil
         needsUnmute = false
         openingRequest = ""
         active = false; connected = false; generation = UUID()
@@ -585,6 +625,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         diagnostics.viewport(viewport.width,viewport.height)
         usageAccount = account
         diagnostics.measureStart(meter)
+        observeUsage(meter)
         failure = .connectionFailed
         audioObserver = NotificationCenter.default.addObserver(forName:AVAudioSession.interruptionNotification,
             object:AVAudioSession.sharedInstance(),queue:.main) { [weak self] note in
@@ -657,7 +698,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         openingRequest = ""
         let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available(),initialRequest:request,keyboardEnabled:keyboardEnabled)
         try Task.checkCancellation()
-        try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer))
+        modelReport = answer.report
+        try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer.sdp))
         for _ in 0..<750 where data.readyState != .open { try await Task.sleep(for:.milliseconds(20)) }
         try Task.checkCancellation()
         guard data.readyState == .open else { throw GlideError("Could not open Skydive’s command channel.") }
@@ -668,6 +710,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         activity.start(pause:{ [weak self] in self?.pause() },stop:{ [weak self] in self?.stop() })
         diagnostics.connected()
         connected = true
+        updateUsageWarning()
         resume(model)
         try Task.checkCancellation()
         let renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
@@ -865,6 +908,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             return
         }
         switch event["type"] as? String {
+        case "session.created", "session.updated":
+            if let fields = event["session"] as? [String:Any] { modelReport.merge(fields) }
+            return
         case "computer.safety.started": cancelContact(); checking = true; keyboard.cancel(); return
         case "computer.safety.finished":
             guard event["outcome"] as? String != "blocked" else { failure = .safetyBlocked; throw GlideError("OpenAI blocked the action.") }
