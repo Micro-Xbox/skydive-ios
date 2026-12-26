@@ -20,7 +20,7 @@ Skydive lets you talk to your iPhone across apps. It shares the screen and micro
 > **Unofficial iOS client · v0.30.0 · Build 80**<br>
 > This independent project has no affiliation with or endorsement from OpenAI or Apple. It requires a ChatGPT account with Skydive access. The connection is experimental, and service changes can break sign-in or live sessions.
 
-[iPadOS Build 80 使用说明与限制](Docs/ipad-build80.md) · Live Activities, optional video-call PiP and reviewed keyboard insertion.
+[iPadOS Build 80 使用说明与限制](Docs/ipad-build80.md) · Lock Screen controls and reviewed keyboard insertion.
 
 ## First session
 

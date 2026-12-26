@@ -91,7 +91,11 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             lastServerReplyAt = start
         }
         var islandRequested: Bool?
-        if let next {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // Leave only session controls on the Lock Screen. No reply alert,
+            // notification fallback or transcript outside the iPad app.
+            activity.update(audioReady ? .sharing : .ready)
+        } else if let next {
             let hidePreview = UserDefaults.standard.bool(forKey:"replies.private")
             let preview = hidePreview && next.kind == .progress
                 ? (SessionNote(.progress,"Skydive") ?? next.preview) : next.islandPreview(hidden:hidePreview)
@@ -162,8 +166,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     var microphoneSnapshot: UInt64 { streaming ? capture?.waveformSnapshot ?? 0 : 0 }
     private(set) var sessionStart = Date()
     private var openingRequest = ""
-    let monitor = PadVideoMonitor()
-    @ObservationIgnored private var trace = ControlTrace()
     private(set) var userCaption = ""
     private(set) var captionProblem = ""
     private(set) var assistantCaption = ""
@@ -174,14 +176,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         captionExpiry = nil
         replyStream.retire()
         assistantCaption = ""
-        activity.setAssistant("")
     }
 
     private func show(_ fragment: AssistantFragment, arrival: Double) {
         guard streaming, !checking, !keyboard.pending, arrival >= acceptingNotesSince,
               note?.kind != .help, replyStream.receive(fragment) else { return }
         assistantCaption = replyStream.text
-        activity.setAssistant(assistantCaption)
         captionExpiry?.cancel()
         captionExpiry = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(8)) } catch { return }
@@ -200,44 +200,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 guard let self else { return }
                 self.userCaption = text
                 self.captionProblem = problem
-                self.activity.setCaption(text)
             })
     }
 
-    func monitorFrame() -> MonitorFrame? {
-        guard streaming, !keyboard.pending, let model = frameModel, model.backgrounded == leftApp,
-              let frame = model.latestFrame, valid(frame), frame.metadata.receivedAt > shareAfter,
-              model.session?.id == device?.id, model.inputReady else { return nil }
-        let time = ProcessInfo.processInfo.systemUptime
-        let prefs = UserDefaults.standard
-        let hidden = prefs.bool(forKey:"replies.private")
-        let path = prefs.bool(forKey:"pad.hidePointer") ? [] : trace.visible(at:time)
-        let working = time-trace.lastAction < 1 || feedback.pending != nil
-        let level = Double(max(microphoneSnapshot & 15,speakerSnapshot & 15)) / 8
-        let state: String
-        if checking { state = "安全检查" }
-        else if issue != nil { state = "需要注意" }
-        else if working { state = "正在操作" }
-        else if speakerSnapshot & 15 > 1 { state = "语音回复" }
-        else if note?.kind == .reply { state = "Skydive 回复" }
-        else if note?.kind == .progress { state = "处理中" }
-        else { state = audioReady ? "正在聆听" : "连接中" }
-        let fallback = working ? "正在核对新画面" : "正在共享屏幕和麦克风"
-        let message = assistantCaption.isEmpty ? note?.text : assistantCaption
-        let reply = hidden && message != nil ? "已隐藏预览" : (message ?? fallback)
-        return MonitorFrame(image:frame.image,trace:path,state:state,
-            speech:hidden || userCaption.isEmpty ? "" : "你 · " + userCaption,
-            reply:reply,level:level,working:working,time:time,
-            streamingReply:!assistantCaption.isEmpty,showRing:!prefs.bool(forKey:"pad.hideTapRing"))
-    }
-    private func clearPreview() {
-        trace = ControlTrace()
-        monitor.clear()
-    }
-    private func delivered(_ event: PhoneInputEvent) {
-        guard streaming else { return }
-        trace.delivered(event,at:ProcessInfo.processInfo.systemUptime)
-    }
     private(set) var inputs = 0
     @ObservationIgnored private let activity = SessionActivity()
     private var run: Task<Void,Never>?
@@ -272,7 +237,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var keyboardEnabled = false
     private var failedLaunches = Set<QuickLaunch>()
     private var leftApp = false
-    private var announcedSharing = false
     private var shareAfter = Date.distantFuture
 
     private(set) var paused = false
@@ -321,24 +285,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             while !Task.isCancelled, self?.generation == call, self?.active == true {
                 self?.usage = sample
                 self?.usageReadAt = sample == nil ? nil : Date()
-                self?.updateUsageWarning()
                 do { try await Task.sleep(for:.seconds(60)) } catch { return }
                 guard !Task.isCancelled, self?.generation == call,
                       let account = self?.usageAccount else { return }
                 sample = await account.usage()
             }
         }
-    }
-
-    private func updateUsageWarning() {
-        guard connected else { return }
-        let text: String?
-        switch usage?.warning {
-        case .near: text = String(localized:"Account window at least 90% used")
-        case .reached: text = String(localized:"Account window limit reached")
-        case nil: text = nil
-        }
-        activity.setUsageWarning(text)
     }
 
     private var armed = false
@@ -379,7 +331,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         issue = nil
         activity.ensureActive()
         activity.update(.ready)
-        if let capture { activity.follow(capture) }
+        if UIDevice.current.userInterfaceIdiom != .pad, let capture { activity.follow(capture) }
         startCaptions()
         monitorAudio()
     }
@@ -442,7 +394,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     if !audioReady {
                         diagnostics.firstSound()
                         audioReady = true
-                        if note == nil { activity.update(.sharing) }
+                        if note == nil || UIDevice.current.userInterfaceIdiom == .pad { activity.update(.sharing) }
                         quietInput = false
                         message = "What would you like to do?"
                     }
@@ -499,8 +451,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         transition = UUID()
         cancelContact()
         armed = false
-        clearPreview()
-        monitor.stop()
         keyboard.cancel()
         paused = true
         frameGate.signal()
@@ -524,7 +474,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard active, leftApp != value else { return }
         cancelContact()
         leftApp = value
-        clearPreview()
         keyboard.cancel()
         activity.setBackgrounded(value)
         guard connected else {
@@ -536,20 +485,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         frameTime = .distantPast
         cursor = GlideCursor(width:cursor.width,height:cursor.height)
         if armed { shareAfter = Date().addingTimeInterval(0.25) }
-        if value, streaming, !announcedSharing, UIDevice.current.userInterfaceIdiom == .pad,
-           !UserDefaults.standard.bool(forKey:"pad.quietBanner"), note?.needsAlert != true,
-           let hint = SessionNote(.progress,"正在共享屏幕和麦克风，可在此暂停或停止。") {
-            announcedSharing = true
-            if !activity.requestReply(hint) { deliverFallbackNotification(hint,hidden:false) }
-        }
     }
 
     func stop(_ reason: String = "Session ended.", _ end: GlideReport.End = .stopped) {
         guard active else { return }
         launcher.cancelLaunch()
         keyboardCommand = nil
-        clearPreview()
-        monitor.stop()
         keyboard.cancel()
         keyboardEnabled = false
         if let audioObserver { NotificationCenter.default.removeObserver(audioObserver) }
@@ -622,7 +563,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         origin = ProcessInfo.processInfo.systemUptime
         failedInputs = 0; frameTime = .distantPast; lastAction = .distantPast
         failedLaunches.removeAll()
-        announcedSharing = false
         leftApp = false; checking = false; inputs = 0; receipts.removeAll()
         tapBounds = PadScreen.tapBounds()
         inputOrientation = orientation
@@ -721,7 +661,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         activity.start(pause:{ [weak self] in self?.pause() },stop:{ [weak self] in self?.stop() })
         diagnostics.connected()
         connected = true
-        updateUsageWarning()
         resume(model)
         try Task.checkCancellation()
         let renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
@@ -772,7 +711,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     // A late frame must not erase the cursor between down and up.
                     if !model.inputReady || (frame != nil && frame.flatMap({ PadScreen.orientation($0) }) != inputOrientation) {
                         if keyboard.pending { keyboard.cancel() }
-                        if frameTime != .distantPast { clearPreview() }
                         cancelContact()
                         if frameTime != .distantPast {
                             transition = UUID()
@@ -1079,7 +1017,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         try await device.command(PadScreen.command(event,size:originalSize,orientation:inputOrientation))
                         if self.transition == current {
                             self.diagnostics.hid(seconds:ProcessInfo.processInfo.systemUptime - sent)
-                            self.delivered(event)
                         }
                     }
                     try Task.checkCancellation()
@@ -1200,18 +1137,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         try await device.command(PadScreen.command(event,size:size,orientation:self.inputOrientation))
                         transport = ProcessInfo.processInfo.systemUptime - sent
                         self.diagnostics.hid(seconds:transport)
-                        if self.transition == current { self.delivered(event) }
                     },sleep:{ delay in
                         let remaining = timing.wait(requested:delay,typing:typing,transport:transport)
                         if remaining > 0 { try await Task.sleep(for:.seconds(remaining)) }
                     })
                     try Task.checkCancellation()
                     inputs += 1; lastAction = Date()
-                } else if kind == "computer.move", !checking, leftApp, model.backgrounded, model.inputReady,
-                          model.session?.id == device?.id, model.latestFrame.map(valid) == true,
-                          body["x"] != nil || body["y"] != nil, let x = cursor.x, let y = cursor.y {
-                    trace.point(at:CGPoint(x:x/Double(cursor.width),y:y/Double(cursor.height)),
-                                time:ProcessInfo.processInfo.systemUptime)
                 }
                 try Task.checkCancellation()
                 let outcome: GlideReport.Result = unconfirmed ? .deliveryFailed : (inputs > before ? .accepted : .processed)
@@ -1327,7 +1258,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         }) else { return false }
         transition = boundary
         keyboardCommand = id
-        clearPreview()
         frameTime = .distantPast
         display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"),keyboardPrompt:true)
         return true

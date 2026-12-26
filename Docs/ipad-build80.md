@@ -13,12 +13,9 @@
 ## 在其他 App 中看会话
 
 1. 先按原流程完成登录、本地网络和设备配对。使用 LocalDevVPN 时关闭内置 VPN，核对该工具给出的 Device IP。使用内置模式时确认系统 VPN 授权。两个模式分别测试。Shadowrocket 等其他隧道可能占用同一路由，无法保证并存。
-2. 在准备使用的屏幕方向开始会话，确认共享屏幕和麦克风。等待就绪后点 **打开会话画中画**，再切换到目标 App。显示的是本次通话的共享画面预览。系统决定位置和可用性。遮住按钮时用手移开画中画。
-3. 箭头只在视频预览内出现。有效的 AI 移动指令指示目标，已送达的触控才显示点击或拖动反馈。它无法控制外接鼠标。设置中的交互选项可关闭指针或点击反馈。关闭画中画后会话仍会继续。
-4. 开启系统实时活动后，可在锁屏或系统允许的短时横幅查看状态并暂停或结束。返回 Skydive 才能恢复。关闭预览或横幅不会撤销共享，结束时请明确按停止。外接键盘在 Skydive 窗口内可用 ⌘. 停止、⇧⌘P 暂停或继续。
-5. 在交互设置中按需开启 **实时识别我的声音** 并授权，普通话和美式英语各需本机识别支持。本机字幕不会回传给模型充当指令，也不保存识别历史。在线会话仍会按授权向 OpenAI 发送语音和画面。锁屏显示自己的字幕需另行开启，隐藏回复预览会关闭外部字幕内容。
-
-iPadOS 没有允许普通第三方 App 在主屏幕及其他 App 上任意常驻绘图的公开窗口接口。实时活动更新会受到系统节流，画中画也可能受系统设置、镜像和采集保护影响。以上功能不能保证居中常驻、全局指针、直接标注其他 App 或实时逐字锁屏更新。更换方向或画面不匹配时，客户端拒绝沿用旧坐标。若不能恢复，请停止会话，在新方向重新开始并检查上一步结果。
+2. 在准备使用的方向开始会话，确认共享屏幕和麦克风。切换到其他 App 后可继续语音操控。此版本不使用画中画、悬浮指针或会话横幅。回复和字幕只在 Skydive 内显示。
+3. 锁屏实时活动保留会话状态、暂停和停止操作。返回主程序后可恢复共享。外接键盘在主程序内用 ⌘. 停止、⇧⌘P 暂停或继续。屏幕方向改变时请先恢复原方向，或停止后在新方向重新开始。
+4. 如需本机字幕，在交互设置中开启“实时识别我的声音”并授权。普通话和美式英语需要设备支持。本机转写不保存，原会话仍按授权向 OpenAI 发送语音和画面。
 
 ## 中文输入和键盘配对
 
@@ -26,7 +23,7 @@ iPadOS 没有允许普通第三方 App 在主屏幕及其他 App 上任意常驻
 2. 要接收 AI 的文字，须自行决定是否为此键盘开启 **允许完全访问**。这项系统权限允许键盘联网。本项目只为短时接收在本机回环接口通信，无需读取剪贴板或发送用户按键。请仅在信任本版本时开启。
 3. 先结束远程共享，再打开 Skydive 设置 → **跨应用中文输入** → **开始配对**。让配对专用输入框保持焦点，切换到 Skydive 拼音，点键盘左上方 **配对**。只在这个页面执行。专用输入框只交换临时公钥，派生的本机密钥分别保存在已解锁设备的钥匙串中。
 4. 点 **发送中英文样例**，在键盘点 **接收 AI** 并核对，确认插入后查看是否显示“样例文字完全匹配”。此测试无需在线会话。使用外接键盘时可能需要手动显示软件键盘。
-5. 在实时会话中聚焦目标 App 的普通文本框。让 AI 输入一段无敏感内容的中文。收到提示后，在 **45 秒** 内切换到 Skydive 拼音，点 **接收 AI**，核对全文和目标框后点 **确认插入**。接收前请完成手头的拼音。待核对期间暂停自动操作及新画面上传，麦克风仍按会话状态运行。
+5. 在实时会话中聚焦目标 App 的普通文本框。让 AI 输入一段无敏感内容的中文。请提前切换到 Skydive 拼音，发出指令后在草稿有效的 **45 秒** 内点 **接收 AI**，核对全文和目标框后点 **确认插入**。接收前请完成手头的拼音。待核对期间暂停自动操作及新画面上传，麦克风仍按会话状态运行。
 6. 非 ASCII 与长文本每次最多 8192 个 UTF-8 字节。超限、无效控制符或未配对的命令会被拒绝，不会拆分或自动重试。键盘的提交回执只能说明已调用系统写入，请在目标 App 核对实际文本。短 ASCII 保留原受限 HID 路径。密码框、部分电话号码输入框、企业策略或禁止第三方键盘的 App 可能无法使用扩展。可改用系统输入法或让 AI 在回复中提供可手动复制的草稿。
 7. 取消使用时可关闭“会话期间允许接收文字”、撤销本机配对，并在系统设置关闭键盘完全访问。重新安装或换签后如测试失败，请重新配对。
 
@@ -38,6 +35,6 @@ iPadOS 没有允许普通第三方 App 在主屏幕及其他 App 上任意常驻
 
 ## 验证范围
 
-请区分脚本测试、iOS SDK 编译、真实账户返回以及真机行为。画中画在其他 App 中的显示、键盘扩展沙盒通信、不同 VPN 的路由、语音识别语言包、触控送达和锁屏按钮均需要在已签名的 iPad 上验证。
+请区分脚本测试、iOS SDK 编译、真实账户返回以及真机行为。键盘扩展沙盒通信、不同 VPN 的路由、语音识别语言包、触控送达和锁屏按钮均需要在已签名的 iPad 上验证。
 
-参考 [Apple 实时活动](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities)、[视频通话画中画](https://developer.apple.com/documentation/avkit/adopting-picture-in-picture-for-video-calls)、[UIKit 指针交互](https://developer.apple.com/documentation/uikit/uipointerinteraction)、[自定义键盘文字处理](https://developer.apple.com/documentation/uikit/handling-text-interactions-in-custom-keyboards)、[键盘完全访问](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard)、[本机语音识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[Skydive 桌面版](https://developers.openai.com/codex/features/skydive/) 和 [Realtime 事件](https://developers.openai.com/api/docs/guides/realtime-conversations/)。
+参考 [Apple 实时活动](https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities)、[自定义键盘文字处理](https://developer.apple.com/documentation/uikit/handling-text-interactions-in-custom-keyboards)、[键盘完全访问](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard)、[本机语音识别](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)、[Skydive 桌面版](https://developers.openai.com/codex/features/skydive/) 和 [Realtime 事件](https://developers.openai.com/api/docs/guides/realtime-conversations/)。

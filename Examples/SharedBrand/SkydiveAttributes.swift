@@ -6,9 +6,6 @@ struct SkydiveAttributes: ActivityAttributes {
         var phase: Phase = .ready
         var levels = [Int](repeating:0,count:5)
         var turns = 0
-        var caption: String?
-        var assistant: String?
-        var usageWarning: String?
         var actionCount = 0
         var issue: ControlIssue?
         var title: String { issue?.title ?? phase.title }

@@ -137,7 +137,6 @@ import SwiftUI
 struct CaptionPreferences: View {
     @AppStorage("pad.localCaptions") private var enabled = false
     @AppStorage("pad.recognitionLanguage") private var language = "zh-CN"
-    @AppStorage("pad.systemCaptions") private var systemPreview = false
     @State private var requesting = false
     @State private var problem = ""
 
@@ -146,7 +145,6 @@ struct CaptionPreferences: View {
             Toggle("实时识别我的声音",isOn:Binding(get:{ enabled },set:{ next in
                 if !next {
                     enabled = false
-                    systemPreview = false
                     problem = ""
                     return
                 }
@@ -164,13 +162,12 @@ struct CaptionPreferences: View {
                 Text("English (US)").tag("en-US")
             }
             if enabled {
-                Toggle("同时在锁屏实时活动显示我的字幕",isOn:$systemPreview)
                 if SFSpeechRecognizer(locale:Locale(identifier:language))?.supportsOnDeviceRecognition != true {
                     Text("此设备当前没有可用的本机识别支持。").foregroundStyle(.orange)
                 }
             }
             if !problem.isEmpty { Text(verbatim:problem).foregroundStyle(.orange) }
-            Text("仅在实时会话中使用本机识别，不保存转写。原会话仍与 OpenAI 共享屏幕和麦克风。隐藏回复预览也会隐藏外部字幕。")
+            Text("仅在实时会话中使用本机识别，不保存转写。原会话仍与 OpenAI 共享屏幕和麦克风。字幕仅在 Skydive 内显示。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
