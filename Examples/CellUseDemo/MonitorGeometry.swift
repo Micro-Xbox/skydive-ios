@@ -1,5 +1,8 @@
 import CellUse
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 struct MonitorGeometry {
     static let canvas = CGSize(width:864,height:486)
