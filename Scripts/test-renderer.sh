@@ -48,18 +48,21 @@ import Foundation
         precondition(pacing.shouldRender(t+0.80,urgent:true,limited:true))
         precondition(pacing.shouldRender(t+1.05,urgent:false,limited:true))
         print("PASS: constrained pacing preserves urgent capture priority")
-        let first = await renderer.prepare(picture(false),time:t,compareWith:nil)
-        precondition(first?.duplicate == false)
-        let repeatFrame = await renderer.prepare(picture(false),time:t+0.1,compareWith:t)
-        precondition(repeatFrame?.duplicate == true)
-        let status = await renderer.prepare(picture(false,status:true),time:t+0.15,compareWith:t)
-        precondition(status?.duplicate == true)
-        let changed = await renderer.prepare(picture(true),time:t+0.2,compareWith:t)
-        precondition(changed?.duplicate == false)
-        let forced = await renderer.prepare(picture(true),time:t+0.3,compareWith:nil)
-        precondition(forced?.duplicate == false)
-        let stale = await renderer.prepare(picture(true),time:t+0.4,compareWith:t)
-        precondition(stale?.duplicate == false)
+        // Release test-owned frames before testing subsequent gestures.
+        do {
+            let first = await renderer.prepare(picture(false),time:t,compareWith:nil)
+            precondition(first?.duplicate == false)
+            let repeatFrame = await renderer.prepare(picture(false),time:t+0.1,compareWith:t)
+            precondition(repeatFrame?.duplicate == true)
+            let status = await renderer.prepare(picture(false,status:true),time:t+0.15,compareWith:t)
+            precondition(status?.duplicate == true)
+            let changed = await renderer.prepare(picture(true),time:t+0.2,compareWith:t)
+            precondition(changed?.duplicate == false)
+            let forced = await renderer.prepare(picture(true),time:t+0.3,compareWith:nil)
+            precondition(forced?.duplicate == false)
+            let stale = await renderer.prepare(picture(true),time:t+0.4,compareWith:t)
+            precondition(stale?.duplicate == false)
+        }
         let lift = t+1
         for (delay,row,expected) in [(0.4,30,true),(0.45,30,true),(0.7,50,true),(1.0,50,false),(2.1,60,false)] {
             let frame = await renderer.prepare(picture(false,row:row),time:lift+delay,compareWith:nil,scrollEnded:lift)

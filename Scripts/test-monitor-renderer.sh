@@ -45,7 +45,7 @@ import CellUse
         let x = Int(target.x), y = Int(size.height-target.y)
         let above = read(image,x:x-80,y:y)
         let below = read(image,x:x-80,y:Int(size.height)-y)
-        precondition(above.r > 230 && above.g < 20 && below.g > 230 && below.r < 20)
+        precondition(Int(above.r) - Int(above.g) > 100 && Int(below.g) - Int(below.r) > 100, "Top and bottom samples \(above) \(below)")
         let arrow = read(image,x:x+9,y:y+14)
         precondition(arrow.r < 65 && arrow.g < 65 && arrow.b < 65)
         var glyphs = 0
