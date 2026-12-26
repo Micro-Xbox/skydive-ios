@@ -84,6 +84,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         let start = ProcessInfo.processInfo.systemUptime
         noteExpiry?.cancel()
         note = next
+        if next?.needsAlert == true { clearAssistant() }
         if let next, next.needsAlert, arrival != nil {
             lastServerReplyAt = start
         }
@@ -145,6 +146,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     }
 
     private func clearNotes() {
+        clearAssistant()
         lastHelp = nil
         lastServerReplyAt = -Double.infinity
         acceptingNotesSince = .infinity
@@ -163,6 +165,28 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private(set) var userCaption = ""
     private(set) var captionProblem = ""
     private(set) var assistantCaption = ""
+    @ObservationIgnored private var replyStream = StreamingReply()
+    @ObservationIgnored private var captionExpiry: Task<Void,Never>?
+    private func clearAssistant() {
+        captionExpiry?.cancel()
+        captionExpiry = nil
+        replyStream.retire()
+        assistantCaption = ""
+        activity.setAssistant("")
+    }
+
+    private func show(_ fragment: AssistantFragment, arrival: Double) {
+        guard streaming, !checking, !keyboard.pending, arrival >= acceptingNotesSince,
+              note?.kind != .help, replyStream.receive(fragment) else { return }
+        assistantCaption = replyStream.text
+        activity.setAssistant(assistantCaption)
+        captionExpiry?.cancel()
+        captionExpiry = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(8)) } catch { return }
+            self?.clearAssistant()
+        }
+    }
+
     @ObservationIgnored private let subtitles = OnDeviceCaptions()
     var speakerSnapshot: UInt64 { streaming ? capture?.playbackSnapshot ?? 0 : 0 }
 
@@ -393,6 +417,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     message = "Reconnecting the microphone…"
                     microphone?.isEnabled = false
                     subtitles.stop()
+        captionProblem = ""
                     capture?.stopCapture()
                     do {
                         try await Task.sleep(for:.milliseconds(250))
@@ -439,6 +464,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         audioMonitor?.cancel(); audioMonitor = nil; audioReady = false
         microphone?.isEnabled = false
         subtitles.stop()
+        captionProblem = ""
         capture?.stopCapture()
         recordInput()
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
@@ -486,6 +512,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         cancelContact()
         recordInput()
         subtitles.stop()
+        captionProblem = ""
         capture?.stopCapture()
         clearNotes()
         let failureIssue: ControlIssue? = switch end {
@@ -537,6 +564,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         openingRequest = request
         keyboardEnabled = UIDevice.current.userInterfaceIdiom == .pad && KeyboardDelivery.enabled
         sessionStart = Date()
+        replyStream = StreamingReply()
+        captionProblem = ""
         active = true; message = "Connecting…"; device = session
         frameModel = model
         origin = ProcessInfo.processInfo.systemUptime
@@ -768,6 +797,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard active else { return }
         switch feedback {
         case .ignore: return
+        case .assistant(let fragment): show(fragment,arrival:arrival)
         case .label(let progress):
             if !checking, arrival >= acceptingNotesSince { display(progress,arrival:arrival) }
         case .inkBatch(let commands):

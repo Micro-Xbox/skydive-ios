@@ -6,8 +6,75 @@ struct InkCommand: Equatable, Sendable {
     let note: SessionNote?
 }
 
+/// Only accept typed, non-command Realtime output events. The Skydive
+/// transport may send computer.ink exclusively. A transcript never causes a
+/// command acknowledgement, a history entry, or an alert for every token.
+struct AssistantFragment: Equatable, Sendable {
+    let part: String
+    let eventID: String
+    let text: String
+    let complete: Bool
+
+    init?(_ event: [String:Any], type: String) {
+        let audio: Bool
+        switch type {
+        case "response.output_audio_transcript.delta", "response.output_audio_transcript.done": audio = true
+        case "response.output_text.delta", "response.output_text.done": audio = false
+        default: return nil
+        }
+        complete = type.hasSuffix(".done")
+        let field = complete ? (audio ? "transcript" : "text") : "delta"
+        guard let value = event[field] as? String, value.utf8.count <= 131072,
+              let item = event["item_id"] as? String, !item.isEmpty, item.utf8.count <= 256,
+              let id = event["event_id"] as? String, !id.isEmpty, id.utf8.count <= 256,
+              let index = event["content_index"] as? Int, index >= 0 else { return nil }
+        part = "\(audio ? "a" : "t"):\(index):\(item)"
+        eventID = id
+        text = value
+    }
+}
+
+struct StreamingReply {
+    private var activePart: String?
+    private var recent = [String]()
+    private var closed = [String]()
+    private(set) var text = ""
+
+    mutating func retire() {
+        if let part = activePart {
+            closed.append(part)
+            if closed.count > 32 { closed.removeFirst() }
+        }
+        text = ""
+        activePart = nil
+    }
+
+    @discardableResult
+    mutating func receive(_ fragment: AssistantFragment) -> Bool {
+        guard !closed.contains(fragment.part), !recent.contains(fragment.eventID) else { return false }
+        recent.append(fragment.eventID)
+        if recent.count > 128 { recent.removeFirst() }
+        if activePart != fragment.part {
+            retire()
+            activePart = fragment.part
+        }
+        let combined = fragment.complete ? fragment.text : text + fragment.text
+        // Retain a bounded tail, including whitespace between mixed languages.
+        var tail = combined.suffix(1200)
+        while tail.utf8.count > 8192 { tail = tail.dropFirst() }
+        text = String(tail)
+        if fragment.complete {
+            let final = text
+            retire()
+            text = final
+        }
+        return true
+    }
+}
+
 enum FastFeedback: Equatable, Sendable {
     case label(SessionNote)
+    case assistant(AssistantFragment)
     case ignore
     case inkBatch([InkCommand])
 }
@@ -120,6 +187,7 @@ enum ReplyPipeline {
     static func extractFastFeedback(from data: Data) -> FastFeedback? {
         guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = event["type"] as? String else { return nil }
+        if let fragment = AssistantFragment(event,type:type) { return .assistant(fragment) }
         if type == "computer.label.updated" {
             if let note = SessionNote.label(event) { return .label(note) }
             return .ignore

@@ -158,6 +158,7 @@ import Foundation
             captionPublish?.cancel()
             captionPublish = nil
             state.caption = nil
+            state.assistant = nil
             waveform?.cancel()
             waveform = nil
         }
@@ -173,6 +174,19 @@ import Foundation
         let next = visible ? SessionNote(.progress,String(text.suffix(42)))?.preview.text : nil
         guard state.caption != next else { return }
         state.caption = next
+        scheduleCaption()
+    }
+
+    func setAssistant(_ text: String) {
+        let visible = sessionActive && state.sharingActive && !text.isEmpty &&
+            !UserDefaults.standard.bool(forKey:"replies.private")
+        let next = visible ? SessionNote(.reply,String(text.suffix(68)))?.preview.text : nil
+        guard state.assistant != next else { return }
+        state.assistant = next
+        scheduleCaption()
+    }
+
+    private func scheduleCaption() {
         guard captionPublish == nil else { return }
         captionPublish = Task { [weak self] in
             do { try await Task.sleep(for:.milliseconds(650)) } catch { return }
@@ -318,6 +332,7 @@ import Foundation
         captionPublish?.cancel()
         captionPublish = nil
         state.caption = nil
+        state.assistant = nil
         trackedAudio = nil
         startRetry?.cancel()
         startRetry = nil

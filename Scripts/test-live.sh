@@ -283,6 +283,37 @@ precondition(!ReplyPipeline.nextInkCoalesces(in:batchUpdates,after:0,receipts:se
 precondition(!ReplyPipeline.nextInkCoalesces(in:batchUpdates,after:2,receipts:seenReceipts,allowed:true))
 precondition(!ReplyPipeline.nextInkCoalesces(in:batchUpdates,after:3,receipts:seenReceipts,allowed:true))
 // Off-main-actor fast-path classification for pure reply / label messages.
+func streamFragment(_ event: String, _ id: String, _ part: String, _ body: String) throws -> AssistantFragment {
+    let done = event.hasSuffix(".done")
+    let field = done ? (event.contains("audio") ? "transcript" : "text") : "delta"
+    let data = try JSONSerialization.data(withJSONObject: [
+        "type":event, "event_id":id, "item_id":part, "content_index":0, field:body
+    ])
+    guard case .assistant(let fragment) = ReplyPipeline.extractFastFeedback(from:data) else { fatalError("bad fragment") }
+    return fragment
+}
+var stream80 = StreamingReply()
+let part80a = try streamFragment("response.output_audio_transcript.delta","e0","a","请打开 ")
+let part80b = try streamFragment("response.output_audio_transcript.delta","e1","a","Notes")
+let part80c = try streamFragment("response.output_audio_transcript.done","e2","a","请打开 Notes。")
+precondition(stream80.receive(part80a))
+precondition(!stream80.receive(part80a))
+precondition(stream80.receive(part80b) && stream80.text == "请打开 Notes")
+precondition(stream80.receive(part80c) && stream80.text == "请打开 Notes。")
+let late80 = try streamFragment("response.output_audio_transcript.delta","e3","a","👋")
+precondition(!stream80.receive(late80) && stream80.text == "请打开 Notes。")
+let long80 = try streamFragment("response.output_text.delta","e4","b",String(repeating:"👩🏽‍💻你好",count:1200))
+precondition(stream80.receive(long80) && stream80.text.utf8.count <= 8192 && stream80.text.hasSuffix("👩🏽‍💻你好"))
+let corrected80 = try streamFragment("response.output_text.done","e5","b","已打开。")
+precondition(stream80.receive(corrected80) && stream80.text == "已打开。")
+let cancel80 = try streamFragment("response.output_text.delta","e6","c","English")
+precondition(stream80.receive(cancel80))
+stream80.retire()
+let stale80 = try streamFragment("response.output_text.done","e7","c","Cancelled")
+precondition(!stream80.receive(stale80) && stream80.text.isEmpty)
+precondition(ReplyPipeline.extractFastFeedback(from:Data(#"{"type":"response.output_text.delta","delta":"bad"}"#.utf8)) == nil)
+precondition(ReplyPipeline.extractFastFeedback(from:Data(#"{"type":"response.function_call_arguments.delta","event_id":"x","item_id":"a","content_index":0,"delta":"bad"}"#.utf8)) == nil)
+print("PASS: conditional Realtime captions, final corrections, mixed Unicode, bounded buffers, replay and cancel")
 let pureInkJSON = Data(#"{"type":"computer.commands","updates":[{"op":"ready","command_id":"r1","command":{"type":"computer.ink","tool":"text1","text":"Part A"}},{"op":"ready","command_id":"r2","command":{"type":"computer.ink","tool":"text","text":"Part B"}},{"op":"ready","command_id":"r3","command":{"type":"computer.annotations.clear"}}]}"#.utf8)
 guard case .inkBatch(let fastCmds) = ReplyPipeline.extractFastFeedback(from:pureInkJSON) else { fatalError("Expected fast ink batch") }
 precondition(fastCmds.count == 3 && fastCmds[0].note?.text == "Part A" && fastCmds[1].note?.text == "Part B" && fastCmds[2].isClear)

@@ -61,7 +61,9 @@ private struct SessionBanner: View {
                     Text(verbatim:(chinese ? "你 · " : "You · ") + caption)
                         .lineLimit(1).truncationMode(.head).font(.caption).foregroundStyle(.secondary).privacySensitive()
                 }
-                if let note = state.feedbackNote {
+                if let assistant = state.assistant, state.issue == nil, state.feedbackNote?.kind != .help {
+                    Text(verbatim:assistant).font(.subheadline).lineLimit(2).truncationMode(.head).privacySensitive()
+                } else if let note = state.feedbackNote {
                     Text(verbatim:note.text).font(.subheadline).lineLimit(2).privacySensitive()
                 } else if let issue = state.issue {
                     Text(verbatim:issue.title).font(.caption).lineLimit(1)

@@ -122,10 +122,10 @@ struct PadSession: View {
             } label: {
                 VStack(spacing:3) {
                     Text(LocalizedStringKey(title)).font(.caption.bold())
-                    if !detail.isEmpty {
+                    if !detail.isEmpty || !live.assistantCaption.isEmpty || live.note != nil {
                         Group {
                             if !live.assistantCaption.isEmpty && live.issue == nil && !live.paused {
-                                Text(verbatim:live.assistantCaption)
+                                Text(verbatim:live.assistantCaption).truncationMode(.head)
                             } else if let note = live.note, live.issue == nil && !live.paused {
                                 Text(verbatim:note.text)
                             } else { Text(LocalizedStringKey(detail)) }
