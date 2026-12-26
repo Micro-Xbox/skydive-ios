@@ -48,3 +48,15 @@ jobs:
         run: |
           bash Scripts/test-caption-ring.sh
           xcrun -sdk iphoneos swiftc -target arm64-apple-ios26.0 -swift-version 6 -typecheck Examples/CellUseDemo/OnDeviceCaptions.swift
+      - name: Check account window view and sign-in callback
+        if: always()
+        run: |
+          xcrun -sdk iphoneos swiftc -target arm64-apple-ios26.0 -swift-version 6 -typecheck Examples/CellUseDemo/{AccountUsage,AccountWindowRows}.swift
+          bash Scripts/test-login.sh
+      - name: Check timing, geometry, audio and diagnostics
+        if: always()
+        run: |
+          bash Scripts/test-pad-timing.sh
+          bash Scripts/test-monitor.sh
+          bash Scripts/test-audio.sh
+          bash Scripts/test-diagnostics.sh
