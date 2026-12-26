@@ -46,6 +46,7 @@ jobs:
       - name: Verify dependencies and prepare toolchain
         run: |
           python3 Scripts/test-bootstrap.py
+          python3 Scripts/test-verify-ipa.py
           python3 Scripts/bootstrap.py
           if xcodebuild -version | grep '^Xcode 26'; then
             bash Scripts/prepare-xcode26.sh
@@ -60,6 +61,8 @@ jobs:
         with:
           path: .build/glide-pairing/Rust/.build/cargo
           key: ffi-${{ runner.arch }}-${{ hashFiles('dependencies.json', 'Scripts/build-glide-pairing.sh', 'Scripts/prepare-xcode26.sh', 'project.yml') }}
+          # Xcode target-only changes can reuse previous Cargo intermediates.
+          restore-keys: ffi-${{ runner.arch }}-
       - run: RUSTUP_TOOLCHAIN=1.95.0 bash Scripts/build-glide-pairing.sh
       - uses: actions/cache/save@v4
         if: steps.rust.outputs.cache-hit != 'true'
@@ -77,10 +80,17 @@ jobs:
               grep -m 20 'error:' build.log || true
               exit 1
             }
-      - run: python3 Scripts/package-unsigned.py
+      - name: Package and verify ARM64 IPA
+        shell: bash
+        run: |
+          python3 Scripts/package-unsigned.py
+          python3 Scripts/verify-ipa.py .build/cell-use-demo-unsigned.ipa --commit "$GITHUB_SHA" --checksum | tee .build/verification.txt
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
           name: Skydive-${{ matrix.runner }}
-          path: .build/cell-use-demo-unsigned.ipa
+          path: |
+            .build/cell-use-demo-unsigned.ipa
+            .build/cell-use-demo-unsigned.ipa.sha256
+            .build/verification.txt
           if-no-files-found: error

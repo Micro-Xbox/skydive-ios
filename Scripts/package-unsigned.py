@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Package a compiled .app preserving modes. This is not a signed installable IPA."""
+import os
+import re
 import stat
 import zipfile
 from pathlib import Path
@@ -16,6 +18,11 @@ for binary in [app / "CellUseDemo", *app.glob("*.dylib")]:
         raise SystemExit(f"Unexpected private AVConference receiver in {binary.name}")
 output = root / ".build/cell-use-demo-unsigned.ipa"
 with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    revision = os.environ.get("GITHUB_SHA")
+    if revision:
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise SystemExit("Invalid GITHUB_SHA")
+        archive.writestr("Payload/CellUseDemo.app/BuildCommit.txt", revision + "\n")
     for path in sorted(app.rglob("*")):
         name = "Payload/CellUseDemo.app/" + path.relative_to(app).as_posix()
         if path.is_symlink():

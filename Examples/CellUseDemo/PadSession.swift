@@ -8,7 +8,6 @@ struct PadPreferences: View {
     @AppStorage("pad.pace") var pace = "balanced"
     @AppStorage("pad.size") var size = 17.0
     @AppStorage("pad.theme") var theme = ""
-    @AppStorage("pad.quietBanner") var quietBanner = false
     @AppStorage("pad.hidePointer") var hidePointer = false
     @AppStorage("pad.hideTapRing") var hideTapRing = false
     @AppStorage("pad.blue") var blue = false
@@ -51,7 +50,6 @@ struct PadPreferences: View {
                     Text("Light").tag("light")
                     Text("Dark").tag("dark")
                 }
-                Toggle("Mute first sharing banner",isOn:$quietBanner)
                 Toggle("Hide pointer in action review",isOn:$hidePointer)
                 if !hidePointer { Toggle("Hide tap feedback in action review",isOn:$hideTapRing) }
                 Toggle("Blue text",isOn:$blue)
@@ -60,10 +58,10 @@ struct PadPreferences: View {
             }
             Button("Restore defaults") {
                 language = ""; reply = ""; style = ""; pace = "balanced"
-                for key in ["pad.localCaptions","pad.recognitionLanguage","pad.systemCaptions"] {
+                for key in ["pad.localCaptions","pad.recognitionLanguage"] {
                     UserDefaults.standard.removeObject(forKey:key)
                 }
-                size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false; hideTapRing = false; quietBanner = false
+                size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false; hideTapRing = false
             }
         }.navigationTitle("Interaction")
     }

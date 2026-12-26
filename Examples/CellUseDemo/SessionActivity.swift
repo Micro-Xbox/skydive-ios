@@ -7,7 +7,6 @@ import Foundation
     private var dispatch = IslandDispatchState()
     private var sessionActive = false
     private var controlID = ""
-    private var captionPublish: Task<Void,Never>?
     private weak var trackedAudio: SkydiveAudio?
     private var waveform: Task<Void, Never>?
     private var stateObserver: Task<Void, Never>?
@@ -155,10 +154,6 @@ import Foundation
             dispatch.clearAlertState()
         }
         if phase == .paused {
-            captionPublish?.cancel()
-            captionPublish = nil
-            state.caption = nil
-            state.assistant = nil
             waveform?.cancel()
             waveform = nil
         }
@@ -169,42 +164,7 @@ import Foundation
 
     func setVoiceMuted(_ muted: Bool) {
         state.voiceMuted = muted
-        if muted { state.caption = nil; state.levels = Array(repeating:0,count:5) }
-        if sessionActive { publish() }
-    }
-
-    func setCaption(_ text: String) {
-        let prefs = UserDefaults.standard
-        let visible = sessionActive && state.sharingActive && !text.isEmpty &&
-            prefs.bool(forKey:"pad.systemCaptions") && !prefs.bool(forKey:"replies.private")
-        let next = visible ? SessionNote(.progress,String(text.suffix(42)))?.preview.text : nil
-        guard state.caption != next else { return }
-        state.caption = next
-        scheduleCaption()
-    }
-
-    func setAssistant(_ text: String) {
-        let visible = sessionActive && state.sharingActive && !text.isEmpty &&
-            !UserDefaults.standard.bool(forKey:"replies.private")
-        let next = visible ? SessionNote(.reply,String(text.suffix(68)))?.preview.text : nil
-        guard state.assistant != next else { return }
-        state.assistant = next
-        scheduleCaption()
-    }
-
-    private func scheduleCaption() {
-        guard captionPublish == nil else { return }
-        captionPublish = Task { [weak self] in
-            do { try await Task.sleep(for:.milliseconds(650)) } catch { return }
-            guard let self else { return }
-            self.captionPublish = nil
-            if self.sessionActive && self.state.sharingActive { self.publish() }
-        }
-    }
-
-    func setUsageWarning(_ message: String?) {
-        guard state.usageWarning != message else { return }
-        state.usageWarning = message
+        if muted { state.levels = Array(repeating:0,count:5) }
         if sessionActive { publish() }
     }
 
@@ -339,10 +299,6 @@ import Foundation
     func end(issue: ControlIssue? = nil) {
         sessionActive = false
         SessionButtons.clear(controlID)
-        captionPublish?.cancel()
-        captionPublish = nil
-        state.caption = nil
-        state.assistant = nil
         trackedAudio = nil
         startRetry?.cancel()
         startRetry = nil

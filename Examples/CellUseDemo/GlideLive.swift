@@ -91,7 +91,10 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             lastServerReplyAt = start
         }
         var islandRequested: Bool?
-        if let next {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // Keep iPad replies private. Only publish session state and controls.
+            activity.update((audioReady || voiceMuted) ? .sharing : .ready)
+        } else if let next {
             let hidePreview = UserDefaults.standard.bool(forKey:"replies.private")
             let preview = hidePreview && next.kind == .progress
                 ? (SessionNote(.progress,"Skydive") ?? next.preview) : next.islandPreview(hidden:hidePreview)
@@ -174,14 +177,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         captionExpiry = nil
         replyStream.retire()
         assistantCaption = ""
-        activity.setAssistant("")
     }
 
     private func show(_ fragment: AssistantFragment, arrival: Double) {
         guard streaming, !checking, !keyboard.pending, arrival >= acceptingNotesSince,
               note?.kind != .help, replyStream.receive(fragment) else { return }
         assistantCaption = replyStream.text
-        activity.setAssistant(assistantCaption)
         captionExpiry?.cancel()
         captionExpiry = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(8)) } catch { return }
@@ -204,7 +205,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             subtitles.stop()
             captionProblem = ""
             quietInput = false
-            if note == nil { activity.update(.sharing) }
+            if note == nil || UIDevice.current.userInterfaceIdiom == .pad { activity.update(.sharing) }
         } else {
             startCaptions()
         }
@@ -219,7 +220,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 guard let self else { return }
                 self.userCaption = text
                 self.captionProblem = problem
-                self.activity.setCaption(text)
             })
     }
 
@@ -255,9 +255,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         monitor.clear()
     }
     private func delivered(_ event: PhoneInputEvent) {
-        guard streaming else { return }
+        guard streaming, monitor.enabled else { return }
         trace.delivered(event,at:ProcessInfo.processInfo.systemUptime)
-        guard monitor.enabled else { return }
         switch event {
         case .tap, .touch: recordPreview()
         case .character, .releaseAll: monitor.discard()
@@ -297,7 +296,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var keyboardEnabled = false
     private var failedLaunches = Set<QuickLaunch>()
     private var leftApp = false
-    private var announcedSharing = false
     private var shareAfter = Date.distantFuture
 
     private(set) var paused = false
@@ -346,24 +344,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             while !Task.isCancelled, self?.generation == call, self?.active == true {
                 self?.usage = sample
                 self?.usageReadAt = sample == nil ? nil : Date()
-                self?.updateUsageWarning()
                 do { try await Task.sleep(for:.seconds(60)) } catch { return }
                 guard !Task.isCancelled, self?.generation == call,
                       let account = self?.usageAccount else { return }
                 sample = await account.usage()
             }
         }
-    }
-
-    private func updateUsageWarning() {
-        guard connected else { return }
-        let text: String?
-        switch usage?.warning {
-        case .near: text = String(localized:"Account window at least 90% used")
-        case .reached: text = String(localized:"Account window limit reached")
-        case nil: text = nil
-        }
-        activity.setUsageWarning(text)
     }
 
     private var armed = false
@@ -404,7 +390,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         issue = nil
         activity.ensureActive()
         activity.update(voiceMuted ? .sharing : .ready)
-        if let capture { activity.follow(capture) }
+        if UIDevice.current.userInterfaceIdiom != .pad, let capture { activity.follow(capture) }
         startCaptions()
         monitorAudio()
     }
@@ -467,7 +453,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     if !audioReady {
                         diagnostics.firstSound()
                         audioReady = true
-                        if note == nil { activity.update(.sharing) }
+                        if note == nil || UIDevice.current.userInterfaceIdiom == .pad { activity.update(.sharing) }
                         quietInput = false
                         message = "What would you like to do?"
                     }
@@ -565,12 +551,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         frameTime = .distantPast
         cursor = GlideCursor(width:cursor.width,height:cursor.height)
         if armed { shareAfter = Date().addingTimeInterval(0.25) }
-        if value, streaming, !announcedSharing, UIDevice.current.userInterfaceIdiom == .pad,
-           !UserDefaults.standard.bool(forKey:"pad.quietBanner"), note?.needsAlert != true,
-           let hint = SessionNote(.progress,voiceMuted ? "正在共享屏幕，语音已静音。" : "正在共享屏幕和麦克风，可在此暂停或停止。") {
-            announcedSharing = true
-            if !activity.requestReply(hint) { deliverFallbackNotification(hint,hidden:false) }
-        }
     }
 
     func stop(_ reason: String = "Session ended.", _ end: GlideReport.End = .stopped) {
@@ -652,7 +632,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         origin = ProcessInfo.processInfo.systemUptime
         failedInputs = 0; frameTime = .distantPast; lastAction = .distantPast
         failedLaunches.removeAll()
-        announcedSharing = false
         leftApp = false; checking = false; inputs = 0; receipts.removeAll()
         tapBounds = PadScreen.tapBounds()
         inputOrientation = orientation
@@ -751,7 +730,6 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         activity.start(pause:{ [weak self] in self?.pause() },stop:{ [weak self] in self?.stop() })
         diagnostics.connected()
         connected = true
-        updateUsageWarning()
         resume(model)
         try Task.checkCancellation()
         let renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
