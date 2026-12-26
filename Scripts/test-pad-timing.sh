@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/main.swift" <<'SWIFT'
 import Foundation
 for (w,h) in [(2752,2064),(2420,1668),(2048,2732),(2732,2048),(2388,1668),(1024,768)] {
-    let size = CGSize(width:w,height:h)
+    let size = CGSize(width:Double(w),height:Double(h))
     let full = StreamViewport(pixels:size,tablet:true,compact:false)
     let lite = StreamViewport(pixels:size,tablet:true,compact:true)
     precondition(full.width.isMultiple(of:2) && full.height.isMultiple(of:2))

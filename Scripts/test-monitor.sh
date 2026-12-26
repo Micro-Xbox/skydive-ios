@@ -8,7 +8,7 @@ cat > "$tmp/main.swift" <<'SWIFT'
 import Foundation
 import CellUse
 for (width,height) in [(2752,2064),(2064,2752),(1668,2420),(2420,1668),(1024,768),(720,1560)] {
-    let source = CGSize(width:width,height:height)
+    let source = CGSize(width:Double(width),height:Double(height))
     let map = MonitorGeometry(source:source)
     let screen = map.screen
     precondition(!screen.intersects(map.captions))
