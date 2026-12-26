@@ -1,5 +1,6 @@
 @preconcurrency import ActivityKit
 import Foundation
+import UIKit
 
 @MainActor final class SessionActivity {
     private var current: Activity<SkydiveAttributes>?
@@ -178,6 +179,7 @@ import Foundation
     // Preempt any in-flight waveform/progress update so the reply alert hits
     // ActivityKit immediately with top relevance and no clobbering follow-up.
     func requestReply(_ note: SessionNote, hidden: Bool = false) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom != .pad else { return false }
         if !Self.isLive(current) {
             ensureActive()
         }

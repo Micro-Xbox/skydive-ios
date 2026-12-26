@@ -126,6 +126,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     }
 
     private func deliverFallbackNotification(_ preview: SessionNote, hidden: Bool) {
+        guard UIDevice.current.userInterfaceIdiom != .pad else { return }
         let title = SessionActivity.alertTitle(for:preview.kind,hidden:hidden)
         let body = hidden ? "Open Skydive to read the reply." :
             (preview.kind == .progress ? "正在共享屏幕和麦克风。请回到 Skydive 暂停或结束。" : preview.text)

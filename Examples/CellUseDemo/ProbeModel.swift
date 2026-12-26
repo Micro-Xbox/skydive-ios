@@ -432,8 +432,13 @@ final class ProbeModel {
                 }
             }
             do {
-                let settings = await UNUserNotificationCenter.current().notificationSettings()
-                notificationsAvailable = settings.authorizationStatus == .authorized
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    notificationsAvailable = false
+                    clearPairingNotification()
+                } else {
+                    let settings = await UNUserNotificationCenter.current().notificationSettings()
+                    notificationsAvailable = settings.authorizationStatus == .authorized
+                }
                 guard !Task.isCancelled else { return }
                 for try await event in client.pair(PairingRequest()) {
                     guard !Task.isCancelled, evidence.generation == generation else { return }
