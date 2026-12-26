@@ -393,7 +393,10 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                           signal:capture.hasSignal, status:capture.lastStatus)
     }
 
+    @ObservationIgnored private var videoLimitUntil = -Double.infinity
+
     private func monitorAudio() {
+        videoLimitUntil = -Double.infinity
         audioMonitor?.cancel()
         audioReady = false
         quietInput = false
@@ -415,6 +418,11 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 }
                 guard !Task.isCancelled, streaming, peer === pc else { return }
                 recordInput()
+                if counters.videoLimited {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if videoLimitUntil <= now { diagnostics.videoLimit() }
+                    videoLimitUntil = now + 2
+                }
                 if AVAudioApplication.shared.isInputMuted {
                     pause()
                     issue = .muted
@@ -453,7 +461,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     message = "Reconnecting the microphone…"
                     microphone?.isEnabled = false
                     subtitles.stop()
-        captionProblem = ""
+                    captionProblem = ""
                     capture?.stopCapture()
                     do {
                         try await Task.sleep(for:.milliseconds(250))
@@ -780,7 +788,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     let prior = model.previousFrameTime
                     guard !scrollInFlight, feedback.canSample(previous:prior,frame:stamp) else { continue }
                     let urgent = feedback.pending != nil || touching || frameTime <= max(lastAction,shareAfter)
-                    guard pacing.shouldRender(stamp,urgent:urgent) else { continue }
+                    guard pacing.shouldRender(stamp,urgent:urgent,limited:ProcessInfo.processInfo.systemUptime < videoLimitUntil) else { continue }
                     let started = ProcessInfo.processInfo.systemUptime
                     let before = transition
                     // Always submit the first new frame after input, during a drag,
@@ -1066,8 +1074,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         guard transition == current, streaming, leftApp, model.backgrounded, model.inputReady,
                               model.session?.id == device.id, model.latestFrame.map(valid) == true else { throw GlideError("Touch interrupted.") }
                         motionStart = .now
+                        let sent = ProcessInfo.processInfo.systemUptime
                         try await device.command(PadScreen.command(event,size:originalSize,orientation:inputOrientation))
-                        if self.transition == current { self.delivered(event) }
+                        if self.transition == current {
+                            self.diagnostics.hid(seconds:ProcessInfo.processInfo.systemUptime - sent)
+                            self.delivered(event)
+                        }
                     }
                     try Task.checkCancellation()
                     guard transition == current else { throw GlideError("Touch interrupted.") }
@@ -1289,7 +1301,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             let accepted = sent && self.streaming && !self.checking && self.transition == boundary
             var receipt: [String:Any] = ["command_id":id,"status":accepted ? "succeeded" : "failed",
                                         "timestamp":Int((now-self.origin)*1e6)]
-            if accepted { self.inputs += 1 }
+            if accepted { self.inputs += 1; self.activity.performedAction() }
             else { self.failedInputs += 1; receipt["code"] = "execution_failed" }
             self.receipts[id] = receipt
             self.diagnostics.record(.text,accepted ? .accepted : .deliveryFailed,since:began,arrival:arrival)

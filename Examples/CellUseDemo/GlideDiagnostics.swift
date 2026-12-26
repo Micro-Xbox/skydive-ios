@@ -70,6 +70,7 @@ struct GlideReport: Codable, Sendable {
     var build: String?
     var usageChange: [AccountUsage.Change]?
     struct Performance: Codable {
+        var videoLimitEpisodes: Int?
         var streamWidth: Int?
         var streamHeight: Int?
         var hidCount: Int?
@@ -234,6 +235,10 @@ struct GlideReport: Codable, Sendable {
         stalled = false
         lastWrite = ProcessInfo.processInfo.systemUptime
         persistSync(report)
+    }
+    func videoLimit() {
+        let count = report.performance?.videoLimitEpisodes ?? 0
+        report.performance?.videoLimitEpisodes = count + 1
     }
     func viewport(_ width: Int, _ height: Int) {
         report.performance?.streamWidth = width

@@ -18,6 +18,7 @@ extension URL { static var applicationSupportDirectory: URL { FileManager.defaul
         d.start(at:now,tappedAt:now-1.25)
         d.firstSound()
         d.viewport(960,720)
+        d.videoLimit()
         d.hid(seconds:0.002)
         d.hid(seconds:0.004)
         d.render(since:now,skipped:true,settleLimit:true)
@@ -45,6 +46,7 @@ extension URL { static var applicationSupportDirectory: URL { FileManager.defaul
         d.finish(.channelClosed)
         let r = GlideDiagnostics(directory:dir).load()!
         precondition(r.performance?.hidCount == 2 && r.performance?.hidTotalUs == 6000)
+        precondition(r.performance?.videoLimitEpisodes == 1)
         precondition(r.performance?.hidPeakUs == 4000 && r.performance?.streamWidth == 960)
         precondition(r.phoneSetupMs == 1250 && (r.firstSoundMs ?? 0) >= 1250)
         precondition(r.performance?.audioPackets == 20 && r.performance?.videoPackets == 30 && r.performance?.signalDetected == true && r.performance?.audioSampleMs == 1250 && r.performance?.audioRestarts == 1)

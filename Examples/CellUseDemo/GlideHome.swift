@@ -561,6 +561,9 @@ private struct RunDetails: View {
                             if let width = perf.streamWidth, let height = perf.streamHeight {
                                 LabeledContent("Stream size", value:"\(width) × \(height)")
                             }
+                            if let limited = perf.videoLimitEpisodes {
+                                LabeledContent("Video CPU or bandwidth limits",value:String(limited))
+                            }
                             if let count = perf.hidCount, count > 0 {
                                 LabeledContent("HID mean / peak",value:String(format:"%.1f / %.1f ms",
                                     Double(perf.hidTotalUs ?? 0)/Double(count)/1000,Double(perf.hidPeakUs ?? 0)/1000))
