@@ -88,24 +88,40 @@ import SwiftUI
         problem = ""
     }
 
-    func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        if pictureInPictureController === controller { watchdog?.cancel(); watchdog = nil }
+    // AVKit's protocol does not require a main actor caller. Only pass
+    // stable identity and integer error codes across the actor boundary.
+    nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pip: AVPictureInPictureController) {
+        let id = ObjectIdentifier(pip)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.controller, ObjectIdentifier(current) == id else { return }
+            self.watchdog?.cancel()
+            self.watchdog = nil
+        }
     }
 
-    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        if pictureInPictureController === controller { stop() }
+    nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pip: AVPictureInPictureController) {
+        let id = ObjectIdentifier(pip)
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.controller, ObjectIdentifier(current) == id else { return }
+            self.stop()
+        }
     }
 
-    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+    nonisolated func pictureInPictureController(_ pip: AVPictureInPictureController,
                                     failedToStartPictureInPictureWithError error: Error) {
-        guard pictureInPictureController === controller else { return }
-        stop()
-        problem = "系统拒绝启动画中画（\((error as NSError).code)）。会话仍在运行。"
+        let id = ObjectIdentifier(pip)
+        let code = (error as NSError).code
+        Task { @MainActor [weak self] in
+            guard let self, let current = self.controller, ObjectIdentifier(current) == id else { return }
+            self.stop()
+            self.problem = "系统拒绝启动画中画（\(code)）。会话仍在运行。"
+        }
     }
 
-    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+    nonisolated func pictureInPictureController(_ pip: AVPictureInPictureController,
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
-        completionHandler(pictureInPictureController === controller)
+        // The app has a single existing scene with a persistent call surface.
+        completionHandler(true)
     }
 }
 

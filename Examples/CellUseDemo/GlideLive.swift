@@ -90,7 +90,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         var islandRequested: Bool?
         if let next {
             let hidePreview = UserDefaults.standard.bool(forKey:"replies.private")
-            let preview = next.islandPreview(hidden:hidePreview)
+            let preview = hidePreview && next.kind == .progress
+                ? (SessionNote(.progress,"Skydive") ?? next.preview) : next.islandPreview(hidden:hidePreview)
             if next.needsAlert {
                 let requested = activity.requestReply(preview,hidden:hidePreview)
                 islandRequested = requested
@@ -120,12 +121,15 @@ private final class Events: NSObject, RTCDataChannelDelegate {
 
     private func deliverFallbackNotification(_ preview: SessionNote, hidden: Bool) {
         let title = SessionActivity.alertTitle(for:preview.kind,hidden:hidden)
-        let body = hidden ? "Open Skydive to read the reply." : preview.text
-        Task {
+        let body = hidden ? "Open Skydive to read the reply." :
+            (preview.kind == .progress ? "正在共享屏幕和麦克风。请回到 Skydive 暂停或结束。" : preview.text)
+        let call = generation
+        Task { [weak self] in
             let center = UNUserNotificationCenter.current()
             let settings = await center.notificationSettings()
             let status = settings.authorizationStatus
-            guard status == .authorized || status == .provisional else { return }
+            guard let self, self.generation == call, self.streaming, self.leftApp,
+                  status == .authorized || status == .provisional else { return }
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = body
@@ -157,6 +161,22 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     let monitor = PadVideoMonitor()
     @ObservationIgnored private var trace = ControlTrace()
     private(set) var userCaption = ""
+    private(set) var captionProblem = ""
+    private(set) var assistantCaption = ""
+    @ObservationIgnored private let subtitles = OnDeviceCaptions()
+    var speakerSnapshot: UInt64 { streaming ? capture?.playbackSnapshot ?? 0 : 0 }
+
+    private func startCaptions() {
+        guard let audio = capture, UIDevice.current.userInterfaceIdiom == .pad else { return }
+        subtitles.start(enable:{ [weak audio] in audio?.captioning = $0 },
+            read:{ [weak audio] out in Int(audio?.readCaptionSamples(out,capacity:9600) ?? 0) },
+            report:{ [weak self] text,problem in
+                guard let self else { return }
+                self.userCaption = text
+                self.captionProblem = problem
+                self.activity.setCaption(text)
+            })
+    }
 
     func monitorFrame() -> MonitorFrame? {
         guard streaming, !keyboard.pending, let model = frameModel, model.backgrounded == leftApp,
@@ -167,18 +187,21 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         let hidden = prefs.bool(forKey:"replies.private")
         let path = prefs.bool(forKey:"pad.hidePointer") ? [] : trace.visible(at:time)
         let working = time-trace.lastAction < 1 || feedback.pending != nil
+        let level = Double(max(microphoneSnapshot & 15,speakerSnapshot & 15)) / 8
         let state: String
         if checking { state = "安全检查" }
         else if issue != nil { state = "需要注意" }
         else if working { state = "正在操作" }
+        else if speakerSnapshot & 15 > 1 { state = "语音回复" }
         else if note?.kind == .reply { state = "Skydive 回复" }
         else if note?.kind == .progress { state = "处理中" }
         else { state = audioReady ? "正在聆听" : "连接中" }
         let fallback = working ? "正在核对新画面" : "正在共享屏幕和麦克风"
-        let reply = hidden && note != nil ? "已隐藏预览" : (note?.text ?? fallback)
+        let message = assistantCaption.isEmpty ? note?.text : assistantCaption
+        let reply = hidden && message != nil ? "已隐藏预览" : (message ?? fallback)
         return MonitorFrame(image:frame.image,trace:path,state:state,
             speech:hidden || userCaption.isEmpty ? "" : "你 · " + userCaption,
-            reply:reply,level:Double(microphoneSnapshot & 15)/8,working:working,time:time)
+            reply:reply,level:level,working:working,time:time)
     }
     private func clearPreview() {
         trace = ControlTrace()
@@ -222,6 +245,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var keyboardEnabled = false
     private var failedLaunches = Set<QuickLaunch>()
     private var leftApp = false
+    private var announcedSharing = false
     private var shareAfter = Date.distantFuture
 
     private(set) var paused = false
@@ -295,6 +319,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         activity.ensureActive()
         activity.update(.ready)
         if let capture { activity.follow(capture) }
+        startCaptions()
         monitorAudio()
     }
 
@@ -367,6 +392,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     diagnostics.restartedAudio()
                     message = "Reconnecting the microphone…"
                     microphone?.isEnabled = false
+                    subtitles.stop()
                     capture?.stopCapture()
                     do {
                         try await Task.sleep(for:.milliseconds(250))
@@ -379,6 +405,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                             audioFailed()
                             return
                         }
+                        startCaptions()
                     } catch {
                         guard !Task.isCancelled, streaming, peer === pc else { return }
                         audioFailed()
@@ -411,6 +438,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         frameTime = .distantPast
         audioMonitor?.cancel(); audioMonitor = nil; audioReady = false
         microphone?.isEnabled = false
+        subtitles.stop()
         capture?.stopCapture()
         recordInput()
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
@@ -437,6 +465,12 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         frameTime = .distantPast
         cursor = GlideCursor(width:cursor.width,height:cursor.height)
         if armed { shareAfter = Date().addingTimeInterval(0.25) }
+        if value, streaming, !announcedSharing, UIDevice.current.userInterfaceIdiom == .pad,
+           !UserDefaults.standard.bool(forKey:"pad.quietBanner"), note?.needsAlert != true,
+           let hint = SessionNote(.progress,"正在共享屏幕和麦克风，可在此暂停或停止。") {
+            announcedSharing = true
+            if !activity.requestReply(hint) { deliverFallbackNotification(hint,hidden:false) }
+        }
     }
 
     func stop(_ reason: String = "Session ended.", _ end: GlideReport.End = .stopped) {
@@ -451,6 +485,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         audioObserver = nil
         cancelContact()
         recordInput()
+        subtitles.stop()
         capture?.stopCapture()
         clearNotes()
         let failureIssue: ControlIssue? = switch end {
@@ -507,6 +542,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         origin = ProcessInfo.processInfo.systemUptime
         failedInputs = 0; frameTime = .distantPast; lastAction = .distantPast
         failedLaunches.removeAll()
+        announcedSharing = false
         leftApp = false; checking = false; inputs = 0; receipts.removeAll()
         tapBounds = PadScreen.tapBounds()
         inputOrientation = orientation
@@ -600,7 +636,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         parameters.degradationPreference = NSNumber(value:RTCDegradationPreference.maintainResolution.rawValue)
         screen.sender.parameters = parameters
         activity.setBackgrounded(leftApp)
-        activity.start()
+        activity.start(pause:{ [weak self] in self?.pause() },stop:{ [weak self] in self?.stop() })
         diagnostics.connected()
         connected = true
         resume(model)
