@@ -23,30 +23,71 @@ private struct Badge: View {
     }
 }
 
+private struct SessionBanner: View {
+    let state: SkydiveAttributes.ContentState
+    let controlID: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
+    private var chinese: Bool { locale.language.languageCode?.identifier == "zh" }
+    private var label: String {
+        if state.phase == .paused { return chinese ? "已暂停共享" : "Sharing paused" }
+        if state.issue != nil { return chinese ? "请检查连接" : "Check session" }
+        if let note = state.feedbackNote {
+            switch note.kind {
+            case .reply: return chinese ? "回复" : "Reply"
+            case .help: return chinese ? "需要协助" : "Needs help"
+            case .progress: return chinese ? "正在执行" : "Working"
+            case .done: return chinese ? "完成" : "Done"
+            }
+        }
+        return chinese ? "屏幕与麦克风共享中" : "Sharing screen and mic"
+    }
+
+    var body: some View {
+        HStack(spacing:10) {
+            Badge(size:40,turns:state.turns)
+                .scaleEffect(reduceMotion ? 1 : 1 + CGFloat(state.levels.max() ?? 0)*0.012)
+                .animation(reduceMotion ? nil : .smooth(duration:0.25),value:state.levels)
+                .saturation(state.phase == .paused ? 0.2 : 1)
+            VStack(alignment:.leading,spacing:3) {
+                HStack(spacing:6) {
+                    Text("Skydive").font(.headline)
+                    Text(verbatim:label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if state.actionCount > 0 {
+                        Text(verbatim:"· \(state.actionCount)").font(.caption.monospacedDigit())
+                    }
+                }
+                if let caption = state.caption {
+                    Text(verbatim:(chinese ? "你 · " : "You · ") + caption)
+                        .lineLimit(1).truncationMode(.head).font(.caption).foregroundStyle(.secondary).privacySensitive()
+                }
+                if let note = state.feedbackNote {
+                    Text(verbatim:note.text).font(.subheadline).lineLimit(2).privacySensitive()
+                } else if let issue = state.issue {
+                    Text(verbatim:issue.title).font(.caption).lineLimit(1)
+                }
+                if let warning = state.usageWarning {
+                    Text(verbatim:warning).font(.caption.bold()).foregroundStyle(.orange).lineLimit(1)
+                }
+            }
+            Spacer(minLength:0)
+            if state.sharingActive {
+                Button(intent:PauseSkydiveSession(controlID)) {
+                    Image(systemName:"pause.fill").frame(width:38,height:44)
+                }.buttonStyle(.plain).accessibilityLabel(chinese ? "暂停共享" : "Pause sharing")
+            }
+            Button(intent:EndSkydiveSession(controlID)) {
+                Image(systemName:"stop.fill").font(.caption.bold()).foregroundStyle(.white)
+                    .frame(width:32,height:32).background(.black,in:Circle()).frame(width:44,height:44)
+            }.buttonStyle(.plain).accessibilityLabel(chinese ? "结束会话" : "Stop session")
+        }.padding(.horizontal,14).padding(.vertical,12)
+    }
+}
+
 @main struct SkydiveWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for:SkydiveAttributes.self) { context in
-            HStack(spacing:14) {
-                Badge(size:48,turns:context.state.turns)
-                VStack(alignment:.leading,spacing:3) {
-                    HStack(spacing:6) {
-                        Text("Skydive").font(.headline)
-                        if let note = context.state.feedbackNote, note.needsAlert {
-                            Text(context.state.title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        }
-                    }
-                    if let issue = context.state.issue {
-                        Text(issue.title).font(.subheadline).foregroundStyle(.secondary)
-                    } else if let note = context.state.feedbackNote, note.needsAlert {
-                        Text(verbatim:note.text).font(.subheadline).lineLimit(3).privacySensitive()
-                    } else {
-                        Text(context.state.sharingActive ? "Sharing screen and microphone" : context.state.title)
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Image(systemName:"chevron.right").foregroundStyle(.secondary)
-            }.padding(18)
+            SessionBanner(state:context.state,controlID:context.attributes.controlID)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Badge(size:40,turns:context.state.turns) }

@@ -8,6 +8,7 @@ struct PadPreferences: View {
     @AppStorage("pad.pace") var pace = "balanced"
     @AppStorage("pad.size") var size = 17.0
     @AppStorage("pad.theme") var theme = ""
+    @AppStorage("pad.quietBanner") var quietBanner = false
     @AppStorage("pad.hidePointer") var hidePointer = false
     @AppStorage("pad.blue") var blue = false
     @AppStorage("pad.solid") var solid = false
@@ -42,12 +43,14 @@ struct PadPreferences: View {
                 Toggle("Use compact landscape video",isOn:$compactStream)
                 Text("Model and inference speed unavailable. Screen checks remain enabled.").font(.footnote)
             }
+            CaptionPreferences()
             Section("Captions") {
                 Picker("Appearance",selection:$theme) {
                     Text("System").tag("")
                     Text("Light").tag("light")
                     Text("Dark").tag("dark")
                 }
+                Toggle("关闭首次切出时的控制横幅",isOn:$quietBanner)
                 Toggle("隐藏画中画中的操作指针",isOn:$hidePointer)
                 Toggle("Blue text",isOn:$blue)
                 Toggle("Solid background",isOn:$solid)
@@ -55,7 +58,7 @@ struct PadPreferences: View {
             }
             Button("Restore defaults") {
                 language = ""; reply = ""; style = ""; pace = "balanced"
-                size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false
+                size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false; quietBanner = false
             }
         }.navigationTitle("Interaction")
     }
@@ -79,8 +82,11 @@ private struct AudioBloom: View {
                 level = 0
                 guard follows else { return }
                 var meter = VoiceMeter()
+                var outputMeter = VoiceMeter()
                 while !Task.isCancelled {
-                    let next = CGFloat(meter.sample(live.microphoneSnapshot).max() ?? 0) / 8
+                    let voice = meter.sample(live.microphoneSnapshot).max() ?? 0
+                    let playback = outputMeter.sample(live.speakerSnapshot).max() ?? 0
+                    let next = CGFloat(max(voice,playback)) / 8
                     if next != level {
                         withAnimation(.easeOut(duration:next > level ? 0.10 : 0.24)) { level = next }
                     }
@@ -118,8 +124,11 @@ struct PadSession: View {
                     Text(LocalizedStringKey(title)).font(.caption.bold())
                     if !detail.isEmpty {
                         Group {
-                            if live.note != nil && !live.paused && !live.quietInput { Text(verbatim:detail) }
-                            else { Text(LocalizedStringKey(detail)) }
+                            if !live.assistantCaption.isEmpty && live.issue == nil && !live.paused {
+                                Text(verbatim:live.assistantCaption)
+                            } else if let note = live.note, live.issue == nil && !live.paused {
+                                Text(verbatim:note.text)
+                            } else { Text(LocalizedStringKey(detail)) }
                         }.font(.system(size:size)).lineLimit(expanded ? 8 : 3)
                             .foregroundStyle(blue ? Color.blue : Color.primary)
                             .privacySensitive()
@@ -145,7 +154,16 @@ struct PadSession: View {
                     AudioBloom(live:live).frame(width:60,height:56).contentShape(Rectangle())
                 }.accessibilityLabel("Skydive")
                 if live.active {
+                    if !live.userCaption.isEmpty {
+                        Text(verbatim:"你 · " + String(live.userCaption.suffix(72)))
+                            .font(.system(size:size)).lineLimit(3).privacySensitive()
+                            .padding(.vertical,7).padding(.horizontal,14)
+                            .background(.thinMaterial,in:RoundedRectangle(cornerRadius:18))
+                    }
                     caption
+                    if !live.captionProblem.isEmpty {
+                        Text(verbatim:live.captionProblem).font(.footnote).foregroundStyle(.orange)
+                    }
                     if let peak = usage?.highestUsage, peak >= 90 {
                         Text(LocalizedStringKey(peak >= 100 ? "Usage limit reached" : "Usage above 90%"))
                             .font(.footnote).foregroundStyle(.orange)

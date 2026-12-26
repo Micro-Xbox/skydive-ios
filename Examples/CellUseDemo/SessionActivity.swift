@@ -6,6 +6,8 @@ import Foundation
     private var state = SkydiveAttributes.ContentState()
     private var dispatch = IslandDispatchState()
     private var sessionActive = false
+    private var controlID = ""
+    private var captionPublish: Task<Void,Never>?
     private weak var trackedAudio: SkydiveAudio?
     private var waveform: Task<Void, Never>?
     private var stateObserver: Task<Void, Never>?
@@ -52,7 +54,11 @@ import Foundation
         }
     }
 
-    func start() {
+    func start(pause: @escaping () -> Void, stop: @escaping () -> Void) {
+        controlID = UUID().uuidString
+        SessionButtons.id = controlID
+        SessionButtons.pause = pause
+        SessionButtons.stop = stop
         sessionActive = true
         startRetry?.cancel()
         startRetry = nil
@@ -88,7 +94,7 @@ import Foundation
             relevanceScore: Self.relevanceScore(for: state)
         )
         guard let created = try? Activity.request(
-            attributes: SkydiveAttributes(),
+            attributes: SkydiveAttributes(controlID:controlID),
             content: content,
             pushType: nil
         ) else { return false }
@@ -149,12 +155,37 @@ import Foundation
             dispatch.clearAlertState()
         }
         if phase == .paused {
+            captionPublish?.cancel()
+            captionPublish = nil
+            state.caption = nil
             waveform?.cancel()
             waveform = nil
         }
         if case .feedback(let note) = phase, note.kind == .progress { /* Keep the badge steady. */ }
         else { state.turns += 1 }
         publish()
+    }
+
+    func setCaption(_ text: String) {
+        let prefs = UserDefaults.standard
+        let visible = sessionActive && state.sharingActive && !text.isEmpty &&
+            prefs.bool(forKey:"pad.systemCaptions") && !prefs.bool(forKey:"replies.private")
+        let next = visible ? SessionNote(.progress,String(text.suffix(42)))?.preview.text : nil
+        guard state.caption != next else { return }
+        state.caption = next
+        guard captionPublish == nil else { return }
+        captionPublish = Task { [weak self] in
+            do { try await Task.sleep(for:.milliseconds(650)) } catch { return }
+            guard let self else { return }
+            self.captionPublish = nil
+            if self.sessionActive && self.state.sharingActive { self.publish() }
+        }
+    }
+
+    func setUsageWarning(_ message: String?) {
+        guard state.usageWarning != message else { return }
+        state.usageWarning = message
+        if sessionActive { publish() }
     }
 
     func setIssue(_ issue: ControlIssue?) {
@@ -216,6 +247,7 @@ import Foundation
     }
 
     func performedAction() {
+        state.actionCount += 1
         guard Self.isLive(current), state.sharingActive else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard dispatch.canPublishActionTurn(now: now, feedback: state.feedbackNote) else { return }
@@ -282,6 +314,10 @@ import Foundation
 
     func end(issue: ControlIssue? = nil) {
         sessionActive = false
+        SessionButtons.clear(controlID)
+        captionPublish?.cancel()
+        captionPublish = nil
+        state.caption = nil
         trackedAudio = nil
         startRetry?.cancel()
         startRetry = nil

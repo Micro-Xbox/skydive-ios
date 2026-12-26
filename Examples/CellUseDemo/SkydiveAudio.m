@@ -1,5 +1,6 @@
 #import "SkydiveAudio.h"
 #import "Waveform.h"
+#import "CaptionRing.h"
 #import <AVFoundation/AVFoundation.h>
 #import <stdatomic.h>
 
@@ -15,8 +16,10 @@ enum { Rate = 48000, Capacity = 8192 };
     atomic_bool _recording, _playing, _sharing, _signal;
     atomic_ulong _received, _sent;
     atomic_int _status;
-    Waveform _wave;
-    _Atomic(uint64_t) _snapshot;
+    Waveform _wave, _playbackWave;
+    _Atomic(uint64_t) _snapshot, _playbackSnapshot;
+    atomic_bool _captioning;
+    CaptionRing _captionSamples;
     int16_t _pcm[Capacity];
 }
 
@@ -36,6 +39,8 @@ static OSStatus capture(void *context, AudioUnitRenderActionFlags *flags,
         }
     }
     if (atomic_load(&d->_sharing) && atomic_load(&d->_recording)) {
+        if (atomic_load_explicit(&d->_captioning,memory_order_relaxed))
+            captionWrite(&d->_captionSamples,d->_pcm,count);
         rc = d->_deliver(flags,time,1,count,&input,NULL,nil);
         if (rc == noErr) atomic_fetch_add(&d->_sent,count);
         else atomic_store(&d->_status,rc);
@@ -46,8 +51,15 @@ static OSStatus capture(void *context, AudioUnitRenderActionFlags *flags,
 static OSStatus playback(void *context, AudioUnitRenderActionFlags *flags,
                          const AudioTimeStamp *time, UInt32 bus, UInt32 count, AudioBufferList *output) {
     __unsafe_unretained SkydiveAudio *d = (__bridge SkydiveAudio *)context;
-    if (atomic_load(&d->_sharing) && atomic_load(&d->_playing))
-        return d->_play(flags,time,bus,count,output);
+    if (atomic_load(&d->_sharing) && atomic_load(&d->_playing)) {
+        OSStatus status = d->_play(flags,time,bus,count,output);
+        if (status == noErr && output && output->mNumberBuffers > 0 &&
+            output->mBuffers[0].mData && output->mBuffers[0].mDataByteSize >= count * sizeof(int16_t)) {
+            atomic_store_explicit(&d->_playbackSnapshot,
+                waveformAppend(&d->_playbackWave,output->mBuffers[0].mData,count),memory_order_relaxed);
+        }
+        return status;
+    }
     for (UInt32 i=0;i<output->mNumberBuffers;i++)
         memset(output->mBuffers[i].mData,0,output->mBuffers[i].mDataByteSize);
     *flags |= kAudioUnitRenderAction_OutputIsSilence;
@@ -117,11 +129,23 @@ static OSStatus playback(void *context, AudioUnitRenderActionFlags *flags,
     _deliver = nil;
     _play = nil;
     _wave = (Waveform){0};
+    _playbackWave = (Waveform){0};
+    atomic_store(&_playbackSnapshot,0);
+    atomic_store(&_captioning,false);
+    captionClear(&_captionSamples);
     atomic_store(&_snapshot,0);
     memset(_pcm,0,sizeof(_pcm));
 }
 - (void)dealloc { [self stopCapture]; }
 - (uint64_t)waveformSnapshot { return atomic_load_explicit(&_snapshot,memory_order_relaxed); }
+- (uint64_t)playbackSnapshot {
+    return atomic_load(&_playing) ? atomic_load_explicit(&_playbackSnapshot,memory_order_relaxed) : 0;
+}
+- (BOOL)captioning { return atomic_load(&_captioning); }
+- (void)setCaptioning:(BOOL)enabled { atomic_store(&_captioning,enabled); }
+- (NSUInteger)readCaptionSamples:(int16_t *)outSamples capacity:(NSUInteger)capacity {
+    @synchronized (self) { return captionRead(&_captionSamples,outSamples,capacity); }
+}
 - (NSUInteger)inputFrames { return atomic_load(&_received); }
 - (NSUInteger)deliveredFrames { return atomic_load(&_sent); }
 - (BOOL)hasSignal { return atomic_load(&_signal); }
