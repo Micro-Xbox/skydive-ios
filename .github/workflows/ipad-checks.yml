@@ -2,7 +2,7 @@ name: iPad module checks
 on:
   push:
     branches: [ci/ipad-validation-80, ci/ipad-native-80]
-    paths-ignore: [".github/workflows/arm64.yml", "Scripts/verify-ipa.py", "Docs/**"]
+    paths-ignore: [".github/workflows/arm64.yml", "Scripts/verify-ipa.py", "Scripts/test-verify-ipa.py", ".github/workflows/ipad-checks.yml", "Docs/**", "**.md"]
 permissions:
   contents: read
 jobs:

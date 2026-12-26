@@ -1,7 +1,8 @@
 name: ARM64 IPA
 on:
   push:
-    branches: [ci/ipad-actions-78]
+    branches: [ci/ipad-actions-78, ci/ipad-native-80]
+    paths-ignore: ["Docs/**", "**.md"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,7 +48,7 @@ jobs:
         run: |
           python3 Scripts/test-bootstrap.py
           python3 Scripts/test-verify-ipa.py
-          python3 Scripts/bootstrap.py
+          python3 -u Scripts/bootstrap.py
           if xcodebuild -version | grep '^Xcode 26'; then
             bash Scripts/prepare-xcode26.sh
             sed -i '' 's/throws(NativeSessionFailure) -> Void = { _ in/throws(NativeSessionFailure) -> Void = { (_: NativeRemoteSessionRequest) async throws(NativeSessionFailure) -> Void in/' .build/devicehub/Packages/DeviceHubKit/Sources/DeviceHubTransport/NativeSessionLifecycle.swift
@@ -86,7 +87,6 @@ jobs:
           python3 Scripts/package-unsigned.py
           python3 Scripts/verify-ipa.py .build/cell-use-demo-unsigned.ipa --commit "$GITHUB_SHA" --checksum | tee .build/verification.txt
       - uses: actions/upload-artifact@v4
-        if: always() && !cancelled()
         with:
           name: Skydive-${{ matrix.runner }}
           path: |

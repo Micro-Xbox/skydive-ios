@@ -26,10 +26,11 @@ def fixture():
         root+"Frameworks/WebRTC.framework/WebRTC": header(),
         root+"zh-Hans.lproj/InfoPlist.strings": (repo/"Examples/CellUseDemo/zh-Hans.lproj/InfoPlist.strings").read_bytes(),
         root+"zh-Hans.lproj/Localizable.strings": plistlib.dumps(
-            {"Session model": "模型", "Remaining": "剩余", "Sharing duration": "共享时长"}, fmt=plistlib.FMT_BINARY
+            {"Session model": "模型", "Remaining": "剩余", "Sharing duration": "共享时长",
+             "Mute voice": "静音", "Review last action": "操作回看"}, fmt=plistlib.FMT_BINARY
         ),
     }
-    for name in ("Assets.car", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "DeviceHub-MIT.txt"):
+    for name in ("Assets.car", "SkydiveHero.png", "PlugIns/SkydiveActivity.appex/Assets.car", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "DeviceHub-MIT.txt"):
         contents[root+name] = b"test"
     for config, name, suffix in [
         ("Config/Info.plist", "CellUseDemo", ""),
@@ -54,7 +55,9 @@ class ArchiveChecks(unittest.TestCase):
             path = Path(directory, "fixture.ipa")
             with zipfile.ZipFile(path, "w") as z:
                 for name, data in contents.items():
-                    z.writestr(name, data)
+                    entry = zipfile.ZipInfo(name)
+                    entry.external_attr = 0o100755 << 16
+                    z.writestr(entry, data)
             return module["verify"](path, "a"*40)
 
     def test_minimal_fixture(self):
@@ -64,6 +67,23 @@ class ArchiveChecks(unittest.TestCase):
         for data in (header(0x01000007), header(platform=7)):
             with self.subTest(header=data), self.assertRaises(ValueError):
                 self.verify({**fixture(), root+"CellUseDemo.debug.dylib": data})
+
+    def test_framework_container(self):
+        items = fixture()
+        name = root+"Frameworks/WebRTC.framework/WebRTC"
+        def container(cpu):
+            return struct.pack(">7I",0xcafebabe,1,cpu,0,32,len(header()),2)+bytes(4)+header()
+        self.verify({**items,name:container(0x0100000C)})
+        with self.assertRaises(ValueError):
+            self.verify({**items,name:container(0x01000007)})
+
+    def test_rejects_signature_or_missing_library(self):
+        for command in [struct.pack("<4I",0x1D,16,0,0),
+                        struct.pack("<6I",0xC,48,24,0,0,0)+b"@rpath/fake.dylib".ljust(24,b"\0")]:
+            blob = bytearray(header()+command)
+            struct.pack_into("<II",blob,16,2,24+len(command))
+            with self.assertRaises(ValueError):
+                self.verify({**fixture(),root+"CellUseDemo":bytes(blob)})
 
     def test_rejects_wrong_build(self):
         items = fixture()

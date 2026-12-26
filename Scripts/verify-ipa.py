@@ -6,7 +6,7 @@ import plistlib
 import re
 import struct
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = "Payload/CellUseDemo.app/"
@@ -17,8 +17,13 @@ POINTS = {
 }
 
 
-def check_device(name, data):
-    """Require a thin ARM64 image. Reject simulator binaries with the same CPU."""
+def check_device(name, data, names):
+    """Allow ARM64 and single-slice ARM64 framework containers only."""
+    if data.startswith(bytes.fromhex("cafebabe")):
+        count, cpu, _, start, length, _ = struct.unpack_from(">6I", data, 4)
+        if count != 1 or cpu != 0x0100000C or start < 28 or start + length > len(data):
+            raise ValueError("Invalid ARM64 container in " + name)
+        data = data[start:start+length]
     magic, cpu, _, _, count, size = struct.unpack_from("<6I", data)
     if (magic, cpu) != (0xfeedfacf, 0x0100000c) or len(data) < 32 + size:
         raise ValueError(f"Expected a thin ARM64 Mach-O in {name}")
@@ -28,6 +33,18 @@ def check_device(name, data):
         cmd, length = struct.unpack_from("<II", data, offset)
         if length < 8 or offset + length > 32 + size:
             raise ValueError("Malformed load command in " + name)
+        if cmd == 0x1D:
+            raise ValueError("Unexpected code signature in " + name)
+        if cmd in (0xC, 0x80000018, 0x8000001F, 0x80000023):
+            start = struct.unpack_from("<I", data, offset+8)[0]
+            if not 24 <= start < length:
+                raise ValueError("Bad library command in " + name)
+            lib = data[offset+start:offset+length].split(b"\0",1)[0].decode()
+            if lib.startswith("@rpath/") and not lib.startswith("@rpath/libswift"):
+                tail = lib[7:]
+                if ROOT+"Frameworks/"+tail not in names and str(PurePosixPath(name).parent / tail) not in names:
+                    raise ValueError(f"{name} missing {lib}")
+                print("  links", lib)
         if cmd == 0x32:  # LC_BUILD_VERSION, platform = iOS
             if length < 24 or struct.unpack_from("<I", data, offset + 8)[0] != 2:
                 raise ValueError("Non-device platform in " + name)
@@ -37,7 +54,7 @@ def check_device(name, data):
         offset += length
     if not device or offset != 32 + size:
         raise ValueError("Cannot verify iPhoneOS platform for " + name)
-    print("arm64 iphoneos", name)
+    print("arm64 iphoneos unsigned", name)
 
 
 def resource_has(data, key):
@@ -53,7 +70,7 @@ def verify(path, commit=None):
             raise ValueError("IPA CRC failure")
         names = set(ipa.namelist())
         if len(names) != len(ipa.namelist()) or any(
-            not n.startswith(ROOT) or ".." in n.split("/") or n.endswith("embedded.mobileprovision")
+            not n.startswith(ROOT) or ".." in n.split("/") or n.endswith(".mobileprovision") or "_CodeSignature/" in n
             for n in names
         ):
             raise ValueError("Duplicate, unexpected or provisioned archive member")
@@ -68,7 +85,7 @@ def verify(path, commit=None):
             raise ValueError("Missing Live Activity or background audio configuration")
         if 2 not in info.get("UIDeviceFamily", []) or len(info.get("UISupportedInterfaceOrientations~ipad", [])) != 4:
             raise ValueError("Missing iPad or orientation support")
-        for name in ("Assets.car", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "DeviceHub-MIT.txt"):
+        for name in ("Assets.car", "SkydiveHero.png", "PlugIns/SkydiveActivity.appex/Assets.car", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "DeviceHub-MIT.txt"):
             if not ipa.read(ROOT + name):
                 raise ValueError("Empty " + name)
         reasons = ipa.read(ROOT + "zh-Hans.lproj/InfoPlist.strings")
@@ -76,7 +93,7 @@ def verify(path, commit=None):
             if not info.get(key) or not resource_has(reasons, key):
                 raise ValueError("Missing permission message " + key)
         strings = ipa.read(ROOT + "zh-Hans.lproj/Localizable.strings")
-        for key in ("Session model", "Remaining", "Sharing duration"):
+        for key in ("Session model", "Remaining", "Sharing duration", "Mute voice", "Review last action"):
             if not resource_has(strings, key):
                 raise ValueError("Missing localized string " + key)
         print("Verified iPad orientations, Live Activities, audio, Chinese resources and permission messages")
@@ -92,6 +109,8 @@ def verify(path, commit=None):
             for key in ("CFBundleShortVersionString", "CFBundleVersion"):
                 if bundle[key] != expected[key]:
                     raise ValueError((filename, key, bundle[key]))
+            if bundle["MinimumOSVersion"] != info["MinimumOSVersion"] or 2 not in bundle["UIDeviceFamily"]:
+                raise ValueError("Mismatched deployment or missing iPad support " + filename)
             if filename == ROOT + "Info.plist":
                 continue
             extension = bundle["NSExtension"]
@@ -117,7 +136,9 @@ def verify(path, commit=None):
         has_webrtc = False
         for filename in sorted(binaries):
             data = ipa.read(filename)
-            check_device(filename, data)
+            if not (ipa.getinfo(filename).external_attr >> 16 & 0o111):
+                raise ValueError("Non-executable " + filename)
+            check_device(filename, data, names)
             has_webrtc |= "/WebRTC.framework/WebRTC" in filename or b"RTCPeerConnectionFactory" in data
         if not has_webrtc:
             raise ValueError("Missing WebRTC code")
