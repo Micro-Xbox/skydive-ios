@@ -4,6 +4,12 @@ import Foundation
 /// Listen only for the short, user-confirmed handoff. The peer supplies no
 /// text, coordinates or device identifiers. All callbacks run on the main queue.
 @MainActor final class KeyboardDelivery {
+    private let authorizedKey: () -> Data?
+    init(authorizedKey: @escaping () -> Data? = {
+        UserDefaults.standard.bool(forKey:"pad.keyboard") ? KeyboardKey.load() : nil
+    }) {
+        self.authorizedKey = authorizedKey
+    }
     private var listener: NWListener?
     private var deadline: Task<Void,Never>?
     private var offer: KeyboardOffer?
@@ -14,9 +20,9 @@ import Foundation
         UserDefaults.standard.bool(forKey:"pad.keyboard") && KeyboardKey.load() != nil
     }
 
-    func begin(_ text: String, valid: @escaping () -> Bool,
+    func begin(_ text: String, valid: @escaping @MainActor @Sendable () -> Bool,
                completed: @escaping (Bool) -> Void) -> Bool {
-        guard !pending, Self.enabled, let key = KeyboardKey.load(),
+        guard !pending, let key = authorizedKey(),
               let ticket = KeyboardOffer(text,now:ProcessInfo.processInfo.systemUptime) else { return false }
         let params = KeyboardWire.parameters()
         params.requiredLocalEndpoint = KeyboardWire.endpoint
