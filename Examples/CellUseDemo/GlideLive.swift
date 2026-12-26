@@ -183,6 +183,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var tapBounds = 0.055...0.95
     private var originalSize = CGSize.zero
     @ObservationIgnored private let launcher = PairedLauncher()
+    @ObservationIgnored private let keyboard = KeyboardDelivery()
+    private var keyboardCommand: String?
+    private var keyboardEnabled = false
     private var failedLaunches = Set<QuickLaunch>()
     private var leftApp = false
     private var shareAfter = Date.distantFuture
@@ -365,6 +368,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         transition = UUID()
         cancelContact()
         armed = false
+        keyboard.cancel()
         paused = true
         frameGate.signal()
         shareAfter = .distantFuture
@@ -385,6 +389,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard active, leftApp != value else { return }
         cancelContact()
         leftApp = value
+        keyboard.cancel()
         activity.setBackgrounded(value)
         guard connected else {
             if value { stop("Stay in Skydive while the session connects.", .setupInterrupted) }
@@ -400,6 +405,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     func stop(_ reason: String = "Session ended.", _ end: GlideReport.End = .stopped) {
         guard active else { return }
         launcher.cancelLaunch()
+        keyboardCommand = nil
+        keyboard.cancel()
+        keyboardEnabled = false
         if let audioObserver { NotificationCenter.default.removeObserver(audioObserver) }
         audioObserver = nil
         cancelContact()
@@ -453,6 +461,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             message = "Connect the device and keep the screen orientation steady."; return
         }
         openingRequest = request
+        keyboardEnabled = UIDevice.current.userInterfaceIdiom == .pad && KeyboardDelivery.enabled
         sessionStart = Date()
         active = true; message = "Connecting…"; device = session
         frameModel = model
@@ -542,7 +551,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         try Task.checkCancellation()
         let request = openingRequest
         openingRequest = ""
-        let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available(),initialRequest:request)
+        let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available(),initialRequest:request,keyboardEnabled:keyboardEnabled)
         try Task.checkCancellation()
         try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer))
         for _ in 0..<750 where data.readyState != .open { try await Task.sleep(for:.milliseconds(20)) }
@@ -613,6 +622,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     }
                     frameTime = .distantPast
                 case .ready:
+                    // Never feed the review keyboard back into the remote control loop.
+                    guard !keyboard.pending else { continue }
                     guard let f = frame, f.metadata.receivedAt > processed else { continue }
                     let stamp = f.metadata.receivedAt
                     let prior = model.previousFrameTime
@@ -695,6 +706,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             defer { flushReply() }
             let allowed = streaming && arrival >= acceptingNotesSince
             for (index,cmd) in commands.enumerated() {
+                if cmd.id == keyboardCommand { continue }
                 if let result = receipts[cmd.id] { results.append(result); continue }
                 let began = ProcessInfo.processInfo.systemUptime
                 let handled = allowed && (cmd.note != nil || cmd.isClear)
@@ -726,17 +738,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             }
             flushReply()
             if !results.isEmpty {
-                do {
-                    let replyID = UUID().uuidString
-                    let reply: [String:Any] = ["type":"computer.command.results","event_id":replyID,"results":results,"held_modifiers":[String]()]
-                    let buffer = RTCDataBuffer(data:try JSONSerialization.data(withJSONObject:reply),isBinary:false)
-                    let sent = ProcessInfo.processInfo.systemUptime
-                    guard channel?.sendData(buffer) == true else {
-                        stop("Could not acknowledge command.", .replyFailed)
-                        return
-                    }
-                    diagnostics.sentReply(id:replyID,at:sent)
-                } catch {
+                do { try acknowledge(results) } catch {
                     stop("Could not acknowledge command.", .replyFailed)
                 }
             }
@@ -756,7 +758,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             return
         }
         switch event["type"] as? String {
-        case "computer.safety.started": cancelContact(); checking = true; return
+        case "computer.safety.started": cancelContact(); checking = true; keyboard.cancel(); return
         case "computer.safety.finished":
             guard event["outcome"] as? String != "blocked" else { failure = .safetyBlocked; throw GlideError("OpenAI blocked the action.") }
             checking = false; return
@@ -784,6 +786,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             try Task.checkCancellation()
             guard let id = item["command_id"] as? String, !id.isEmpty,
                   let body = item["command"] as? [String:Any] else { throw GlideError("Invalid command.") }
+            if id == keyboardCommand { continue }
             if let result = receipts[id] { results.append(result); continue }
             let kind = body["type"] as? String
             if kind != "computer.ink" { flushReply() }
@@ -844,7 +847,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             var receipt: [String:Any] = ["command_id":id,"status":"succeeded"]
             do {
                 let current = transition
-                guard streaming, leftApp == model.backgrounded,
+                guard streaming, !keyboard.pending, arrival >= acceptingNotesSince, leftApp == model.backgrounded,
                       launch != nil || GlideCursor.permitsCommand(body, outsideApp:leftApp) else { throw GlideError("Screen control paused.") }
                 guard feedback.accepts(arrival:arrival,kind:kind) else {
                     issue = .oldView
@@ -983,6 +986,19 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     shareAfter = lastAction.addingTimeInterval(0.35)
                     frameTime = .distantPast
                     cursor = GlideCursor(width:cursor.width,height:cursor.height)
+                } else if keyboardEnabled, kind == "computer.text", !QuickLaunch.reserved(body),
+                          let text = body["text"] as? String, PhoneAction.typeText(text).inputValidationError != nil {
+                    issue = .unsupportedText
+                    guard !checking, !touching, leftApp, model.backgrounded, model.inputReady,
+                          let device, model.session?.id == device.id, model.latestFrame.map(valid) == true,
+                          body["modifiers"] == nil || (body["modifiers"] as? [Any])?.isEmpty == true,
+                          Date().timeIntervalSince(frameTime) < 1.5,
+                          beginKeyboard(text, id:id, model:model, began:began, arrival:arrival) else {
+                        throw GlideError("Keyboard handoff unavailable.")
+                    }
+                    // Defer only this command receipt. Safety, stop and session
+                    // events must keep flowing while the user reviews the text.
+                    continue
                 } else if let action = try cursor.decode(body) {
                     issue = checking ? .safetyCheck : .inputUnavailable
                     guard !checking, let device, frameTime > lastAction else { throw GlideError("Input unavailable.") }
@@ -1067,7 +1083,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 if launch == nil && streaming && arrival >= acceptingNotesSince && !checking {
                     switch issue {
                     case .edgeTap: display(SessionNote(.help,"Tap too close to the screen edge. Try the center of the field."))
-                    case .unsupportedText: display(SessionNote(.help,"Direct typing supports 1–32 ASCII characters. Request a draft in Replies and copy it."))
+                    case .unsupportedText: display(SessionNote(.help,"未写入。请在设置里配对 Skydive 拼音，或请求一份可复制的草稿。"))
                     case .unsupported, .invalidAction: display(SessionNote(.help,"I can’t perform that action on this iPhone."))
                     case .deliveryFailed, .inputUnavailable: display(SessionNote(.help,"I couldn’t control this screen. Try again."))
                     case .frameTimeout: display(SessionNote(.help,"I couldn’t see an updated screen."))
@@ -1085,13 +1101,58 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         }
         if !results.isEmpty {
             failure = .replyFailed
-            let replyID = UUID().uuidString
-            let reply: [String:Any] = ["type":"computer.command.results","event_id":replyID,"results":results,"held_modifiers":[String]()]
-            let buffer = RTCDataBuffer(data:try JSONSerialization.data(withJSONObject:reply),isBinary:false)
-            let sent = ProcessInfo.processInfo.systemUptime
-            guard channel?.sendData(buffer) == true else { throw GlideError("Could not acknowledge command.") }
-            diagnostics.sentReply(id:replyID,at:sent)
-
+            try acknowledge(results)
         }
+    }
+
+    private func acknowledge(_ results: [[String:Any]]) throws {
+        let replyID = UUID().uuidString
+        let reply: [String:Any] = ["type":"computer.command.results","event_id":replyID,
+                                  "results":results,"held_modifiers":[String]()]
+        let buffer = RTCDataBuffer(data:try JSONSerialization.data(withJSONObject:reply),isBinary:false)
+        let sent = ProcessInfo.processInfo.systemUptime
+        guard channel?.sendData(buffer) == true else { throw GlideError("Could not acknowledge command.") }
+        diagnostics.sentReply(id:replyID,at:sent)
+    }
+
+    private func beginKeyboard(_ text: String, id: String, model: ProbeModel, began: Double, arrival: Double) -> Bool {
+        guard keyboardCommand == nil, let deviceID = device?.id else { return false }
+        let session = generation
+        let boundary = UUID()
+        guard keyboard.begin(text,valid:{ [weak self,weak model] in
+            guard let self, let model else { return false }
+            return self.generation == session && self.transition == boundary &&
+                self.streaming && !self.checking && self.leftApp && model.backgrounded &&
+                model.inputReady && model.session?.id == deviceID && model.latestFrame.map(self.valid) == true
+        },completed:{ [weak self] sent in
+            guard let self, self.generation == session, self.keyboardCommand == id else { return }
+            self.keyboardCommand = nil
+            let now = ProcessInfo.processInfo.systemUptime
+            let accepted = sent && self.streaming && !self.checking && self.transition == boundary
+            var receipt: [String:Any] = ["command_id":id,"status":accepted ? "succeeded" : "failed",
+                                        "timestamp":Int((now-self.origin)*1e6)]
+            if accepted { self.inputs += 1 }
+            else { self.failedInputs += 1; receipt["code"] = "execution_failed" }
+            self.receipts[id] = receipt
+            self.diagnostics.record(.text,accepted ? .accepted : .deliveryFailed,since:began,arrival:arrival)
+            // Require a new capture even on timeout: the user may have edited
+            // or dismissed the field. Never replay an uncertain insertion.
+            self.frameTime = .distantPast
+            self.lastAction = Date()
+            if self.streaming {
+                self.feedback.began(at:self.lastAction)
+                self.cursor = GlideCursor(width:self.cursor.width,height:self.cursor.height)
+                if !self.checking {
+                    self.display(SessionNote(.progress,accepted ? "已请求写入，请核对目标文本" : "未确认写入，请核对目标文本"))
+                }
+            }
+            do { try self.acknowledge([receipt]) }
+            catch { self.stop("Could not acknowledge command.", .replyFailed) }
+        }) else { return false }
+        transition = boundary
+        keyboardCommand = id
+        frameTime = .distantPast
+        display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"))
+        return true
     }
 }

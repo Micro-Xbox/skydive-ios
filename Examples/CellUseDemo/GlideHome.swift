@@ -393,6 +393,7 @@ private struct SkydiveSettings: View {
             Form {
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     NavigationLink("Interaction") { PadPreferences() }
+                    NavigationLink("跨应用中文输入") { KeyboardSetup() }
                 }
                 Section {
                     Button { destination = .phone } label: {

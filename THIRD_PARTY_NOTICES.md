@@ -43,3 +43,9 @@ The Skydive icon, mark, and visual references are from Skydive bundled with
 the ChatGPT macOS app. The app and README use those assets for this personal
 build. The repository's code license does not grant rights to third-party
 artwork or trademarks.
+
+### Unicode Han data
+Skydive Keyboard includes an offline index derived from the kMandarin,
+kHanyuPinlu and kFrequency fields of Unihan 15.1.0. Scripts/make-pinyin.py
+removes tones, converts ü to v, limits the character range and orders
+candidates. © 2023 Unicode, Inc. See Examples/PadKeyboard/Unicode-License.txt.

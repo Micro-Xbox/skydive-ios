@@ -175,7 +175,7 @@ struct SessionVault {
         return snapshot
     }
 
-    func answer(_ sdp: String, width: Int, height: Int, pairedLaunchAvailable: Bool, initialRequest: String = "") async throws -> String {
+    func answer(_ sdp: String, width: Int, height: Int, pairedLaunchAvailable: Bool, initialRequest: String = "", keyboardEnabled: Bool = false) async throws -> String {
         if let current = session, let expiry = current.expires, expiry.timeIntervalSinceNow < 90 {
             try await renew(current)
         }
@@ -212,6 +212,11 @@ struct SessionVault {
         let style = String((preferences.string(forKey:"pad.style") ?? "").prefix(500))
         let first = initialRequest.isEmpty ? "Wait for a spoken instruction." :
             "The user explicitly submitted this initial typed request. Treat it like a spoken request with identical safety rules: " + String(initialRequest.prefix(2000))
+        let keyboard = keyboardEnabled ? """
+        A paired iPad keyboard is available. For requested Chinese, Unicode, mixed or long text in a clearly focused editable field, send one computer.text with the exact text (maximum 8192 UTF-8 bytes). The user must review and insert via Skydive Keyboard. Never click or interact with that keyboard, a pairing field, or its buttons. Wait for the next fresh frame and verify the field after the user decides. A keyboard receipt means a request was dispatched, never proof that text appeared. Never retry, submit, or press Enter after a cancelled or uncertain insertion. If the keyboard is unavailable offer a copyable draft instead.
+        """ : """
+        Direct typing accepts only 1–32 printable ASCII characters per command. For Chinese or long composition provide the exact draft as a plain computer.ink text1 reply for manual copying from Replies. Never claim it was inserted.
+        """
         let session: [String:Any] = ["type":"skydive","computer":computer,"context":"""
         You control an Apple mobile device at \(width)x\(height) pixels. Never tap Skydive controls.
         Reply in \(language) unless explicitly asked otherwise. Preserve mixed Chinese and English app names, punctuation and proper nouns.
@@ -224,7 +229,8 @@ struct SessionVault {
         Coordinates are absolute image pixels from the top left. A left click taps. Drag to swipe. Use computer.text for short ASCII text.
         After launching an app, wait for a fresh image and continue the requested task. For a search, tap the center of the visible field or magnifier inside the app, verify focus, type the exact query, check the result and tap Search. When a search field is focused you may use computer.press key enter to run the requested search. Never use Enter to submit a message or form without explicit user consent.
         If a field did not focus, inspect a fresh view for a different visible target such as the search icon. Never repeat an uncertain action or bypass safety checks.
-        Direct typing accepts only 1–32 printable ASCII characters per command. For Chinese or long document composition, provide the requested draft as a single plain computer.ink text1 reply for manual copying from Replies. Do not claim it was inserted. Do not include credentials.
+        \(keyboard)
+        Never handle credentials, verification codes, password fields or sensitive forms. Never send a message or submit a form.
         For vertical lists use computer.scroll instead of drags. Use negative dy for later rows, positive for earlier.
         Use one step at a time: magnitude 2 for a fine correction (8%), 8 for normal (25%), 20 for far (64%).
         After a scroll wait for a new image. Never queue taps or extra scrolls based on the old screen.
