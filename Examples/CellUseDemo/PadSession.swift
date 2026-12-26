@@ -8,6 +8,7 @@ struct PadPreferences: View {
     @AppStorage("pad.pace") var pace = "balanced"
     @AppStorage("pad.size") var size = 17.0
     @AppStorage("pad.theme") var theme = ""
+    @AppStorage("pad.hidePointer") var hidePointer = false
     @AppStorage("pad.blue") var blue = false
     @AppStorage("pad.solid") var solid = false
 
@@ -47,13 +48,14 @@ struct PadPreferences: View {
                     Text("Light").tag("light")
                     Text("Dark").tag("dark")
                 }
+                Toggle("隐藏画中画中的操作指针",isOn:$hidePointer)
                 Toggle("Blue text",isOn:$blue)
                 Toggle("Solid background",isOn:$solid)
                 Stepper("Aa · \(Int(size)) pt",value:$size,in:14...30)
             }
             Button("Restore defaults") {
                 language = ""; reply = ""; style = ""; pace = "balanced"
-                size = 17; theme = ""; blue = false; solid = false; compactStream = false
+                size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false
             }
         }.navigationTitle("Interaction")
     }
@@ -153,6 +155,15 @@ struct PadSession: View {
                             Text(LocalizedStringKey(live.needsUnmute ? "Unmute and resume" : live.paused ? "Resume" : "Pause"))
                         }.keyboardShortcut("p",modifiers:[.command,.shift])
                         .frame(minHeight:44)
+                    }
+                    if live.streaming {
+                        MonitorButton(monitor:live.monitor,read:{ [weak live] in live?.monitorFrame() })
+                            .frame(width:220,height:44)
+                        if !live.monitor.problem.isEmpty {
+                            Text(verbatim:live.monitor.problem).font(.footnote).foregroundStyle(.orange)
+                        }
+                        Text("画中画会显示共享画面和字幕。若遮挡目标，请拖动移开。关闭画中画不会结束共享。")
+                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     if expanded {
                         HStack {

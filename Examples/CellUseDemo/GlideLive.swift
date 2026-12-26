@@ -154,6 +154,40 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     var microphoneSnapshot: UInt64 { streaming ? capture?.waveformSnapshot ?? 0 : 0 }
     private(set) var sessionStart = Date()
     private var openingRequest = ""
+    let monitor = PadVideoMonitor()
+    @ObservationIgnored private var trace = ControlTrace()
+    private(set) var userCaption = ""
+
+    func monitorFrame() -> MonitorFrame? {
+        guard streaming, !keyboard.pending, let model = frameModel, model.backgrounded == leftApp,
+              let frame = model.latestFrame, valid(frame), frame.metadata.receivedAt > shareAfter,
+              model.session?.id == device?.id, model.inputReady else { return nil }
+        let time = ProcessInfo.processInfo.systemUptime
+        let prefs = UserDefaults.standard
+        let hidden = prefs.bool(forKey:"replies.private")
+        let path = prefs.bool(forKey:"pad.hidePointer") ? [] : trace.visible(at:time)
+        let working = time-trace.lastAction < 1 || feedback.pending != nil
+        let state: String
+        if checking { state = "安全检查" }
+        else if issue != nil { state = "需要注意" }
+        else if working { state = "正在操作" }
+        else if note?.kind == .reply { state = "Skydive 回复" }
+        else if note?.kind == .progress { state = "处理中" }
+        else { state = audioReady ? "正在聆听" : "连接中" }
+        let fallback = working ? "正在核对新画面" : "正在共享屏幕和麦克风"
+        let reply = hidden && note != nil ? "已隐藏预览" : (note?.text ?? fallback)
+        return MonitorFrame(image:frame.image,trace:path,state:state,
+            speech:hidden || userCaption.isEmpty ? "" : "你 · " + userCaption,
+            reply:reply,level:Double(microphoneSnapshot & 15)/8,working:working,time:time)
+    }
+    private func clearPreview() {
+        trace = ControlTrace()
+        monitor.clear()
+    }
+    private func delivered(_ event: PhoneInputEvent) {
+        guard streaming else { return }
+        trace.delivered(event,at:ProcessInfo.processInfo.systemUptime)
+    }
     private(set) var inputs = 0
     @ObservationIgnored private let activity = SessionActivity()
     private var run: Task<Void,Never>?
@@ -368,6 +402,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         transition = UUID()
         cancelContact()
         armed = false
+        clearPreview()
+        monitor.stop()
         keyboard.cancel()
         paused = true
         frameGate.signal()
@@ -389,6 +425,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard active, leftApp != value else { return }
         cancelContact()
         leftApp = value
+        clearPreview()
         keyboard.cancel()
         activity.setBackgrounded(value)
         guard connected else {
@@ -406,6 +443,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard active else { return }
         launcher.cancelLaunch()
         keyboardCommand = nil
+        clearPreview()
+        monitor.stop()
         keyboard.cancel()
         keyboardEnabled = false
         if let audioObserver { NotificationCenter.default.removeObserver(audioObserver) }
@@ -613,6 +652,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 case .paused:
                     // A late frame must not erase the cursor between down and up.
                     if !model.inputReady || (frame != nil && frame.flatMap({ PadScreen.orientation($0) }) != inputOrientation) {
+                        if keyboard.pending { keyboard.cancel() }
+                        if frameTime != .distantPast { clearPreview() }
                         cancelContact()
                         if frameTime != .distantPast {
                             transition = UUID()
@@ -912,6 +953,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                               model.session?.id == device.id, model.latestFrame.map(valid) == true else { throw GlideError("Touch interrupted.") }
                         motionStart = .now
                         try await device.command(PadScreen.command(event,size:originalSize,orientation:inputOrientation))
+                        if self.transition == current { self.delivered(event) }
                     }
                     try Task.checkCancellation()
                     guard transition == current else { throw GlideError("Touch interrupted.") }
@@ -1031,6 +1073,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         try await device.command(PadScreen.command(event,size:size,orientation:self.inputOrientation))
                         transport = ProcessInfo.processInfo.systemUptime - sent
                         self.diagnostics.hid(seconds:transport)
+                        if self.transition == current { self.delivered(event) }
                     },sleep:{ delay in
                         let remaining = timing.wait(requested:delay,typing:typing,transport:transport)
                         if remaining > 0 { try await Task.sleep(for:.seconds(remaining)) }
@@ -1151,6 +1194,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         }) else { return false }
         transition = boundary
         keyboardCommand = id
+        clearPreview()
         frameTime = .distantPast
         display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"))
         return true
