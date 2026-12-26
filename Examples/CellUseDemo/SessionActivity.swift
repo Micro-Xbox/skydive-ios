@@ -237,6 +237,7 @@ import Foundation
         guard Self.isLive(current) else { return }
         waveform = Task { [weak self, weak audio] in
             var meter = VoiceMeter()
+            var playback = VoiceMeter()
             var envelope = IslandEnvelope()
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(40), tolerance: .milliseconds(5), clock: .continuous) } catch { return }
@@ -252,7 +253,10 @@ import Foundation
                     }
                     continue
                 }
-                guard let next = envelope.update(meter.sample(audio.waveformSnapshot)),
+                let input = meter.sample(audio.waveformSnapshot)
+                let output = playback.sample(audio.playbackSnapshot)
+                let levels = zip(input,output).map { max($0.0,$0.1) }
+                guard let next = envelope.update(levels),
                       next != self.state.levels else { continue }
                 self.state.levels = next
                 self.publish()

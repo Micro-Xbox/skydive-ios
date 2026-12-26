@@ -227,7 +227,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         let reply = hidden && message != nil ? "已隐藏预览" : (message ?? fallback)
         return MonitorFrame(image:frame.image,trace:path,state:state,
             speech:hidden || userCaption.isEmpty ? "" : "你 · " + userCaption,
-            reply:reply,level:level,working:working,time:time)
+            reply:reply,level:level,working:working,time:time,
+            streamingReply:!assistantCaption.isEmpty,showRing:!prefs.bool(forKey:"pad.hideTapRing"))
     }
     private func clearPreview() {
         trace = ControlTrace()
@@ -1206,6 +1207,11 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     })
                     try Task.checkCancellation()
                     inputs += 1; lastAction = Date()
+                } else if kind == "computer.move", !checking, leftApp, model.backgrounded, model.inputReady,
+                          model.session?.id == device?.id, model.latestFrame.map(valid) == true,
+                          body["x"] != nil || body["y"] != nil, let x = cursor.x, let y = cursor.y {
+                    trace.point(at:CGPoint(x:x/Double(cursor.width),y:y/Double(cursor.height)),
+                                time:ProcessInfo.processInfo.systemUptime)
                 }
                 try Task.checkCancellation()
                 let outcome: GlideReport.Result = unconfirmed ? .deliveryFailed : (inputs > before ? .accepted : .processed)

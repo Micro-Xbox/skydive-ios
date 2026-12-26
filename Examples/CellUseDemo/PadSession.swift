@@ -10,6 +10,7 @@ struct PadPreferences: View {
     @AppStorage("pad.theme") var theme = ""
     @AppStorage("pad.quietBanner") var quietBanner = false
     @AppStorage("pad.hidePointer") var hidePointer = false
+    @AppStorage("pad.hideTapRing") var hideTapRing = false
     @AppStorage("pad.blue") var blue = false
     @AppStorage("pad.solid") var solid = false
 
@@ -52,6 +53,7 @@ struct PadPreferences: View {
                 }
                 Toggle("关闭首次切出时的控制横幅",isOn:$quietBanner)
                 Toggle("隐藏画中画中的操作指针",isOn:$hidePointer)
+                if !hidePointer { Toggle("隐藏画中画中的点击反馈",isOn:$hideTapRing) }
                 Toggle("Blue text",isOn:$blue)
                 Toggle("Solid background",isOn:$solid)
                 Stepper("Aa · \(Int(size)) pt",value:$size,in:14...30)
@@ -61,7 +63,7 @@ struct PadPreferences: View {
                 for key in ["pad.localCaptions","pad.recognitionLanguage","pad.systemCaptions"] {
                     UserDefaults.standard.removeObject(forKey:key)
                 }
-                size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false; quietBanner = false
+                size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false; hideTapRing = false; quietBanner = false
             }
         }.navigationTitle("Interaction")
     }
