@@ -60,3 +60,9 @@ jobs:
           bash Scripts/test-monitor.sh
           bash Scripts/test-audio.sh
           bash Scripts/test-diagnostics.sh
+      - name: Check actual PiP buffer layout and pointer pixels on macOS
+        if: always()
+        run: bash Scripts/test-monitor-renderer.sh
+      - name: Exercise reconnect with test providers
+        if: always()
+        run: bash Scripts/test-reconnect.sh
