@@ -30,6 +30,13 @@ struct ControlTrace: Sendable {
     private var samples: [Sample] = []
     private(set) var lastAction = -Double.infinity
 
+    /// A validated computer.move without a held contact indicates a target
+    /// only. It never creates a click ring or increments delivered actions.
+    mutating func point(at point: CGPoint, time: Double) {
+        guard (0...1).contains(point.x), (0...1).contains(point.y) else { return }
+        samples = [Sample(point:point,time:time,tap:false)]
+    }
+
     /// Called only after DeviceSession.command returned successfully.
     mutating func delivered(_ event: PhoneInputEvent, at time: Double) {
         switch event {

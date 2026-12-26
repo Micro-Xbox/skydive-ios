@@ -1,5 +1,6 @@
 import Foundation
 import CellUse
+import CoreFoundation
 
 enum GlideInputError: Error { case edgeTap, unsupportedText }
 
@@ -97,15 +98,24 @@ struct GlideCursor {
 
     mutating func decode(_ command: [String:Any]) throws -> PhoneAction? {
         let invalid = GlideError("Unsupported control request")
+        func numeric(_ value: Any?) throws -> Double? {
+            guard let value else { return nil }
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue.isFinite else { throw invalid }
+            return number.doubleValue
+        }
         func axis(_ value: Any?, _ previous: Double?, _ limit: Int) throws -> Double? {
             guard let value else { return previous }
-            let axis = value as? [String:Any]
-            var n = value as? Double ?? axis?["absolute"] as? Double
-            if let delta = axis?["relative"] as? Double, let previous { n = previous + delta }
+            let n: Double?
+            if let axis = value as? [String:Any] {
+                guard axis["absolute"] == nil || axis["relative"] == nil else { throw invalid }
+                if let delta = try numeric(axis["relative"]), let previous { n = previous + delta }
+                else { n = try numeric(axis["absolute"]) }
+            } else { n = try numeric(value) }
             guard let n, n.isFinite, n >= 0, n < Double(limit) else { throw invalid }
             return n
         }
-        guard (command["modifiers"] as? [Any] ?? []).isEmpty else { throw invalid }
+        guard command["modifiers"] == nil || (command["modifiers"] as? [Any])?.isEmpty == true else { throw invalid }
         switch command["type"] as? String {
         case "computer.move","computer.click":
             let a = try axis(command["x"],x,width)
@@ -114,8 +124,9 @@ struct GlideCursor {
                 x = a; y = b
                 return nil
             }
-            guard let a, let b, (command["button"] as? String ?? "left") == "left",
-                  ((command["count"] ?? command["clicks"]) as? Int ?? 1) == 1 else { throw invalid }
+            guard let a, let b, command["button"] == nil || command["button"] as? String == "left",
+                  try numeric(command["count"]) ?? 1 == 1,
+                  try numeric(command["clicks"]) ?? 1 == 1 else { throw invalid }
             guard tapBounds.contains(b/Double(height)) else { throw GlideInputError.edgeTap }
             // A rejected click must not poison the relative pointer.
             x = a; y = b
@@ -137,8 +148,8 @@ struct GlideCursor {
             x = c; y = d
             return action
         case "computer.scroll":
-            let dx = (command["dx"] ?? command["delta_x"]) as? Double ?? 0
-            let vertical = (command["dy"] ?? command["delta_y"] ?? command["y"]) as? Double ?? 0
+            let dx = try numeric(command["dx"] ?? command["delta_x"]) ?? 0
+            let vertical = try numeric(command["dy"] ?? command["delta_y"] ?? command["y"]) ?? 0
             guard dx.isFinite, vertical.isFinite else { throw invalid }
             if abs(dx) > abs(vertical) {
                 let start = dx < 0 ? 0.8 : 0.2

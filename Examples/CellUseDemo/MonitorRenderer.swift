@@ -14,6 +14,8 @@ struct MonitorFrame: Sendable {
     let level: Double
     let working: Bool
     let time: Double
+    let streamingReply: Bool
+    let showRing: Bool
 }
 
 struct MonitorPixel: @unchecked Sendable {
@@ -84,7 +86,7 @@ actor MonitorRenderer {
              rect:CGRect(x:column.minX+90,y:column.maxY-84,width:column.width-90,height:55),in:ctx)
         var top = column.maxY - 100
         if !frame.speech.isEmpty {
-            draw(String(frame.speech.suffix(26)),size:26,color:blue,
+            draw(String(frame.speech.suffix(36)),size:26,color:blue,tail:true,
                  rect:CGRect(x:column.minX,y:top-93,width:column.width,height:93),in:ctx)
             top -= 105
         }
@@ -92,19 +94,37 @@ actor MonitorRenderer {
         ctx.setFillColor(CGColor(gray:1,alpha:0.09))
         ctx.addPath(CGPath(roundedRect:rect,cornerWidth:20,cornerHeight:20,transform:nil))
         ctx.fillPath()
-        draw(String(frame.reply.prefix(150)),size:29,color:light,rect:rect.insetBy(dx:16,dy:12),in:ctx)
+        let content = frame.streamingReply ? String(frame.reply.suffix(150)) : String(frame.reply.prefix(150))
+        draw(content,size:29,color:light,tail:frame.streamingReply,rect:rect.insetBy(dx:16,dy:12),in:ctx)
         ctx.flush()
         return MonitorPixel(value:pixel)
     }
 
-    private func draw(_ text: String, size: CGFloat, color: CGColor, rect: CGRect, in context: CGContext) {
+    private func draw(_ text: String, size: CGFloat, color: CGColor, tail: Bool = false, rect: CGRect, in context: CGContext) {
         let font = CTFontCreateWithName("PingFangSC-Medium" as CFString,size,nil)
         let string = NSAttributedString(string:text,attributes:[
             NSAttributedString.Key(kCTFontAttributeName as String):font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String):color
         ])
         let setter = CTFramesetterCreateWithAttributedString(string)
-        let frame = CTFramesetterCreateFrame(setter,CFRangeMake(0,0),CGPath(rect:rect,transform:nil),nil)
+        let path = CGPath(rect:rect,transform:nil)
+        var frame = CTFramesetterCreateFrame(setter,CFRangeMake(0,0),path,nil)
+        // Keep recent lines visible while a transcript is growing. Sample
+        // complete grapheme boundaries so emoji and mixed text stay intact.
+        if tail, CTFrameGetVisibleStringRange(frame).length < string.length {
+            let boundaries = text.indices.map { $0.utf16Offset(in:text) }
+            var low = 1, high = boundaries.count - 1
+            while low < high {
+                let mid = (low+high)/2
+                let candidate = CTFramesetterCreateFrame(setter,CFRangeMake(boundaries[mid],0),path,nil)
+                let range = CTFrameGetVisibleStringRange(candidate)
+                if range.location + range.length >= string.length { high = mid }
+                else { low = mid + 1 }
+            }
+            if boundaries.indices.contains(low) {
+                frame = CTFramesetterCreateFrame(setter,CFRangeMake(boundaries[low],0),path,nil)
+            }
+        }
         context.saveGState()
         context.textMatrix = .identity
         CTFrameDraw(frame,context)
@@ -121,7 +141,7 @@ actor MonitorRenderer {
         }
         let p = layout.pixel(last.point)
         ctx.translateBy(x:p.x,y:p.y)
-        if last.tap && frame.time-last.time < 0.24 {
+        if frame.showRing && last.tap && frame.time-last.time < 0.24 {
             ctx.setStrokeColor(glow); ctx.setLineWidth(3)
             ctx.strokeEllipse(in:CGRect(x:-10,y:-10,width:20,height:20))
         }

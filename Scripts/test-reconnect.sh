@@ -33,6 +33,12 @@ struct Frame {
         var orientation = Orientation.portrait
     }
     var metadata = Metadata()
+    var image = (width:2064,height:2752)
+}
+enum PadScreen {
+    static func orientation(_ frame: Frame) -> Frame.Metadata.Orientation? {
+        frame.image.width == frame.image.height ? nil : frame.metadata.orientation
+    }
 }
 @MainActor final class Tunnel {
     var calls = 0
@@ -42,6 +48,20 @@ struct Frame {
     struct Agent { var active = false }
     var agentRun:Agent?
     var latestFrame:Frame?
+    var routeSnapshot = Snapshot()
+    struct Snapshot { var path = "local" }
+    var receivedFrameCount = 1
+    var inputReady = true
+    var embedded = true
+    var externalChecks = 0
+    var externalReady = true
+    func connectPhoneRoute() async throws {
+        if embedded { try await localConnection.connect(displayName:"test") }
+        else {
+            externalChecks += 1
+            guard externalReady else { throw GlideReconnectError.tunnel }
+        }
+    }
     var hasSession = false, pairing = false, connecting = false, closing = false
     var initialized = false, backgrounded = false, canStart = true, discoveryActive = false
     var phoneReady:Bool { hasSession && latestFrame?.metadata.orientation == .portrait }
@@ -101,6 +121,16 @@ struct Frame {
         await idle.stop()
         try await idle.restorePhone()
         precondition(idle.readyToStream && idle.opened == "one")
+        let external = ProbeModel()
+        external.embedded = false
+        external.externalReady = false
+        do { try await external.restorePhone(); fatalError() } catch GlideReconnectError.tunnel {}
+        precondition(external.localConnection.calls == 0 && !external.hasSession)
+        external.externalReady = true
+        try await external.restorePhone()
+        precondition(external.localConnection.calls == 0 && external.externalChecks == 2)
+        precondition(external.readyToStream && external.setupReport.contains("2064×2752"))
+        print("External route selection, setup report and retry with mock providers passed")
         print("Reconnect, cancellation and repeated screenshot sessions passed")
     }
 }

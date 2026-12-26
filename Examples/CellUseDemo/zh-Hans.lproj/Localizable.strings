@@ -145,3 +145,4 @@
 "No current account window reported." = "暂无有效的账户周期数据。";
 "Estimated usage" = "账户用量变化（估算）";
 "No comparable usage readings yet." = "暂无可对比的用量数据。";
+"Video CPU or bandwidth limits" = "视频编码受 CPU 或带宽限制的次数";

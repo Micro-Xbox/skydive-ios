@@ -6,6 +6,7 @@ struct MediaCounters: Sendable {
     var audioPackets = 0
     var videoPackets = 0
     var reportsVideo = false
+    var videoLimited = false
     var sampledSeconds: Double?
     var energy: Double?
     var rawSignal: Bool?
@@ -16,7 +17,14 @@ struct MediaCounters: Sendable {
         if type == "outbound-rtp" {
             let packets = (values["packetsSent"] as? NSNumber)?.intValue ?? 0
             if kind == "audio" { audioPackets += packets }
-            if kind == "video" { reportsVideo = true; videoPackets += packets }
+            if kind == "video" {
+                reportsVideo = true
+                videoPackets += packets
+                // Standard RTCOutboundRtpStreamStats. Missing fields have no
+                // effect and no track identifier or endpoint is retained.
+                if let reason = values["qualityLimitationReason"] as? String,
+                   reason == "bandwidth" || reason == "cpu" { videoLimited = true }
+            }
         } else if type == "media-source" && kind == "audio" {
             sampledSeconds = (values["totalSamplesDuration"] as? NSNumber)?.doubleValue
             energy = (values["totalAudioEnergy"] as? NSNumber)?.doubleValue

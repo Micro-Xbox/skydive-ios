@@ -12,6 +12,14 @@ func sample(_ packets:Int, _ seconds:Double, energy:Double = 0) -> MediaCounters
     c.include(type:"media-source",values:["kind":"audio" as NSString,"totalSamplesDuration":NSNumber(value:seconds),"totalAudioEnergy":NSNumber(value:energy)])
     return c
 }
+for reason in ["cpu","bandwidth","none","other"] {
+    var metrics = MediaCounters()
+    metrics.include(type:"outbound-rtp",values:["kind":"audio" as NSString,"qualityLimitationReason":reason as NSString])
+    precondition(!metrics.videoLimited)
+    metrics.include(type:"outbound-rtp",values:["kind":"video" as NSString,"qualityLimitationReason":reason as NSString])
+    precondition(metrics.videoLimited == (reason == "cpu" || reason == "bandwidth"))
+}
+print("WebRTC CPU and bandwidth limits activate only on reported video pressure")
 var meter = VoiceMeter()
 let zero = [0,0,0,0,0]
 precondition(meter.sample(0) == zero)

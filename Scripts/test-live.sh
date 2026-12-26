@@ -40,6 +40,20 @@ precondition(tablet.y == 30 && tablet.x == 360)
 try check(#"{"type":"computer.move","x":{"absolute":340},"y":750}"#,nil)
 try check(#"{"type":"computer.click","x":{"relative":20}}"#,.tap(x:0.5,y:0.5))
 try check(#"{"type":"computer.text","text":"hello"}"#,.typeText("hello"))
+for bad in [
+    #"{"type":"computer.click","count":true}"#,
+    #"{"type":"computer.click","count":"2"}"#,
+    #"{"type":"computer.click","count":1,"clicks":2}"#,
+    #"{"type":"computer.click","modifiers":false}"#,
+    #"{"type":"computer.click","button":3}"#,
+    #"{"type":"computer.click","x":true}"#,
+    #"{"type":"computer.click","x":{"relative":10,"absolute":0}}"#,
+    #"{"type":"computer.scroll","dx":true,"dy":8}"#
+] {
+    rejected(try JSONSerialization.jsonObject(with:Data(bad.utf8)) as! [String:Any])
+    precondition(cursor.x == 360 && cursor.y == 750)
+}
+print("PASS: malformed gestures, ambiguous axes and invalid click counts cannot move the pointer")
 for (magnitude, distance) in [(1.0,0.08),(3,0.08),(4,0.25),(8,0.25),(12,0.25),(13,0.64),(1000,0.64)] {
     for delta in [magnitude,-magnitude] {
         guard case let .swipe(_, start, _, end, _) = try cursor.decode(["type":"computer.scroll","dy":delta]) else { fatalError() }

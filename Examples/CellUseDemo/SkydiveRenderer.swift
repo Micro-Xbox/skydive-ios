@@ -8,8 +8,13 @@ struct ScreenPacing {
     private var lastAttempt = Date.distantPast
     private var unchanged = 0
 
-    mutating func shouldRender(_ stamp: Date, urgent: Bool) -> Bool {
-        let interval = urgent ? 0.05 : (unchanged >= 3 ? 0.32 : 0.125)
+    mutating func shouldRender(_ stamp: Date, urgent: Bool, limited: Bool = false) -> Bool {
+        // Reduce non-interactive work if the encoder reports CPU/bandwidth
+        // pressure. The next tap, held drag and post-action checks retain full
+        // priority. Resolution and all coordinate transforms stay unchanged.
+        let ordinary = limited ? 0.20 : 0.125
+        let idle = limited ? 0.40 : 0.32
+        let interval = urgent ? 0.05 : (unchanged >= 3 ? idle : ordinary)
         guard stamp.timeIntervalSince(lastAttempt) >= interval else { return false }
         lastAttempt = stamp
         return true
@@ -31,6 +36,7 @@ struct PreparedScreen: @unchecked Sendable {
 
 actor SkydiveRenderer {
     private var pool: CVPixelBufferPool?
+    private let colorSpace = CGColorSpaceCreateDeviceRGB()
     private var previous: CVPixelBuffer?
     private var previousTime = Date.distantPast
     private let width: Int
@@ -86,13 +92,14 @@ actor SkydiveRenderer {
             guard CVPixelBufferPoolCreate(nil,nil,format as CFDictionary,&pool) == kCVReturnSuccess else { return nil }
         }
         var output: CVPixelBuffer?
-        guard let pool, CVPixelBufferPoolCreatePixelBuffer(nil,pool,&output) == kCVReturnSuccess,
+        let cap = [kCVPixelBufferPoolAllocationThresholdKey:8] as CFDictionary
+        guard let pool, CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(nil,pool,cap,&output) == kCVReturnSuccess,
               let pixel = output, CVPixelBufferLockBaseAddress(pixel,[]) == kCVReturnSuccess else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(pixel,[]) }
         let stride = CVPixelBufferGetBytesPerRow(pixel)
         guard let base = CVPixelBufferGetBaseAddress(pixel),
               let context = CGContext(data:base,width:width,height:height,bitsPerComponent:8,bytesPerRow:stride,
-                space:CGColorSpaceCreateDeviceRGB(),
+                space:colorSpace,
                 bitmapInfo:CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         context.setBlendMode(.copy)
         context.draw(image,in:CGRect(x:0,y:0,width:width,height:height))
