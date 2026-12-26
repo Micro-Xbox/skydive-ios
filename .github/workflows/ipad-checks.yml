@@ -30,3 +30,12 @@ jobs:
       - name: Command and reply tests
         if: always()
         run: bash Scripts/test-live.sh
+      - name: Real loopback draft and approval test
+        if: always()
+        run: bash Scripts/test-keyboard-ipc.sh
+      - name: Type-check the AVKit video monitor and CoreText compositor
+        if: always()
+        run: |
+          opts=(-target arm64-apple-ios26.0 -swift-version 6)
+          xcrun -sdk iphoneos swiftc "${opts[@]}" -module-name CellUse -emit-module Sources/CellUse/*.swift -emit-module-path "$RUNNER_TEMP/CellUse.swiftmodule"
+          xcrun -sdk iphoneos swiftc "${opts[@]}" -I "$RUNNER_TEMP" -typecheck Examples/SharedBrand/SkydiveEmblem.swift Examples/CellUseDemo/{MonitorGeometry,PadVideoMonitor,MonitorRenderer}.swift
