@@ -39,3 +39,12 @@ jobs:
           opts=(-target arm64-apple-ios26.0 -swift-version 6)
           xcrun -sdk iphoneos swiftc "${opts[@]}" -module-name CellUse -emit-module Sources/CellUse/*.swift -emit-module-path "$RUNNER_TEMP/CellUse.swiftmodule"
           xcrun -sdk iphoneos swiftc "${opts[@]}" -I "$RUNNER_TEMP" -typecheck Examples/SharedBrand/SkydiveEmblem.swift Examples/CellUseDemo/{MonitorGeometry,PadVideoMonitor,MonitorRenderer}.swift
+      - name: Type-check the system Live Activity and App Intents
+        if: always()
+        run: |
+          xcrun -sdk iphoneos swiftc -target arm64-apple-ios26.0 -swift-version 6 -typecheck -application-extension Examples/{SharedBrand,SkydiveActivity}/*.swift
+      - name: Type-check opt-in on-device transcription
+        if: always()
+        run: |
+          bash Scripts/test-caption-ring.sh
+          xcrun -sdk iphoneos swiftc -target arm64-apple-ios26.0 -swift-version 6 -typecheck Examples/CellUseDemo/OnDeviceCaptions.swift
