@@ -67,16 +67,18 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var noteExpiry: Task<Void,Never>?
     private var acceptingNotesSince = Double.infinity
 
-    private func display(_ next: SessionNote?, arrival: Double? = nil) {
-        guard streaming else { return }
+    private func display(_ next: SessionNote?, arrival: Double? = nil, keyboardPrompt: Bool = false) {
+        // The next action is the user's decision. Preserve the instruction
+        // while waiting, even if a reply just arrived or a label follows it.
+        guard streaming, keyboardPrompt || !keyboard.pending else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if ReplyPipeline.shouldIgnoreDisplay(
+        if !keyboardPrompt && ReplyPipeline.shouldIgnoreDisplay(
             incoming:next,
             current:note,
             isLocal:arrival == nil,
             sinceLastServerReply:now - lastServerReplyAt
         ) { return }
-        if let next, next.kind == .help, arrival == nil {
+        if !keyboardPrompt, let next, next.kind == .help, arrival == nil {
             if let lastHelp, lastHelp.text == next.text, now - lastHelp.time < 15 { return }
             lastHelp = (next.text,now)
         }
@@ -111,7 +113,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard let next else { return }
         let lifetime: Int = switch next.kind {
         case .reply: 24
-        case .done, .help: 18
+        case .done, .help: keyboardPrompt ? Int(KeyboardDraft.lifetime) : 18
         case .progress: 5
         }
         noteExpiry = Task { [weak self] in
@@ -1282,6 +1284,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         },completed:{ [weak self] sent in
             guard let self, self.generation == session, self.keyboardCommand == id else { return }
             self.keyboardCommand = nil
+            if self.streaming { self.display(nil) }
             let now = ProcessInfo.processInfo.systemUptime
             let accepted = sent && self.streaming && !self.checking && self.transition == boundary
             var receipt: [String:Any] = ["command_id":id,"status":accepted ? "succeeded" : "failed",
@@ -1308,7 +1311,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         keyboardCommand = id
         clearPreview()
         frameTime = .distantPast
-        display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"))
+        display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"),keyboardPrompt:true)
         return true
     }
 }

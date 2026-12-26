@@ -39,6 +39,23 @@ enum KeyboardKey {
     }
 }
 
+/// Only public key markers enter the dedicated setup field. Both sides keep
+/// their ephemeral private key in memory and store only the derived local key.
+struct KeyboardPairing {
+    private let ephemeral = Curve25519.KeyAgreement.PrivateKey()
+
+    var marker: String { "SD80#" + ephemeral.publicKey.rawRepresentation.base64EncodedString() }
+
+    func localKey(peer marker: String) -> Data? {
+        guard marker != self.marker, let data = KeyboardDraft.pairingPublicKey(marker),
+              let remote = try? Curve25519.KeyAgreement.PublicKey(rawRepresentation:data),
+              let shared = try? ephemeral.sharedSecretFromKeyAgreement(with:remote) else { return nil }
+        let key = shared.hkdfDerivedSymmetricKey(using:SHA256.self,
+            salt:Data("Skydive local keyboard pairing v1".utf8),sharedInfo:Data(),outputByteCount:32)
+        return key.withUnsafeBytes { Data($0) }
+    }
+}
+
 enum KeyboardWire {
     static let endpoint = NWEndpoint.hostPort(host:.ipv4(.loopback),port:48713)
     static func parameters() -> NWParameters {
@@ -50,16 +67,16 @@ enum KeyboardWire {
         Data((reply ? "Skydive.keyboard.reply.v1" : "Skydive.keyboard.request.v1").utf8)
     }
     static func seal(_ packet: KeyboardPacket, key: Data, reply: Bool) throws -> Data {
-        let payload = try JSONEncoder().encode(packet)
-        guard key.count == 32, payload.count < 20_000, let data = try AES.GCM.seal(
+        let payload = try packet.encoded()
+        guard key.count == 32, let data = try AES.GCM.seal(
             payload, using:SymmetricKey(data:key), authenticating:context(reply)
         ).combined else { throw CocoaError(.coderInvalidValue) }
         return data
     }
     static func open(_ data: Data, key: Data, reply: Bool) throws -> KeyboardPacket {
-        guard key.count == 32, data.count < 21_000 else { throw CocoaError(.coderInvalidValue) }
+        guard key.count == 32, data.count < 9216 else { throw CocoaError(.coderInvalidValue) }
         let payload = try AES.GCM.open(AES.GCM.SealedBox(combined:data),
             using:SymmetricKey(data:key),authenticating:context(reply))
-        return try JSONDecoder().decode(KeyboardPacket.self,from:payload)
+        return try KeyboardPacket.decode(payload)
     }
 }
