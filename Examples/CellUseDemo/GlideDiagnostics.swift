@@ -166,6 +166,8 @@ struct GlideReport: Codable, Sendable {
     private var report = GlideReport()
     private var origin = 0.0, lastWrite = 0.0
     private var sharingSince: Int?
+    var sharedMilliseconds: Int { report.sharingMs + (sharingSince.map { max(0,elapsed - $0) } ?? 0) }
+    var declinedCount: Int { report.declined }
     private var stalled = false
     private var elapsed: Int { Int((ProcessInfo.processInfo.systemUptime-origin)*1000) }
 

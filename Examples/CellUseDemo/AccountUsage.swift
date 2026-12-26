@@ -1,11 +1,18 @@
 import Foundation
 
-struct AccountUsage: Decodable {
-    struct Limits: Decodable {
+struct AccountUsage: Decodable, Sendable {
+    struct Limits: Decodable, Sendable {
         let primary_window: Window?
         let secondary_window: Window?
+
+        private enum CodingKeys: String, CodingKey { case primary_window, secondary_window }
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy:CodingKeys.self)
+            primary_window = try? values.decode(Window.self,forKey:.primary_window)
+            secondary_window = try? values.decode(Window.self,forKey:.secondary_window)
+        }
     }
-    struct Window: Decodable {
+    struct Window: Decodable, Sendable {
         let used_percent: Double
         let limit_window_seconds: Int
         let reset_at: Int
@@ -19,12 +26,22 @@ struct AccountUsage: Decodable {
         var remaining: String { (1-used_percent/100).formatted(.percent.precision(.fractionLength(0...2))) }
     }
     let plan_type: String?
-    var highestUsage: Double? {
-        windows.filter { Double($0.reset_at) > Date().timeIntervalSince1970 }.map(\.used_percent).max()
+    var plan: String? { SessionModelReport.name(plan_type) }
+    var currentWindows: [Window] { current(at:Date()) }
+    func current(at date: Date) -> [Window] {
+        windows.filter { Double($0.reset_at) > date.timeIntervalSince1970 }
     }
-    let rate_limit: Limits
+    var highestUsage: Double? {
+        currentWindows.map(\.used_percent).max()
+    }
+    enum Warning: Equatable { case near, reached }
+    var warning: Warning? {
+        guard let peak = highestUsage, peak >= 90 else { return nil }
+        return peak >= 100 ? .reached : .near
+    }
+    let rate_limit: Limits?
     var windows: [Window] {
-        [rate_limit.primary_window,rate_limit.secondary_window].compactMap { $0 }.filter {
+        [rate_limit?.primary_window,rate_limit?.secondary_window].compactMap { $0 }.filter {
             (0...100).contains($0.used_percent) && $0.limit_window_seconds > 0 && $0.reset_at > 0
         }
     }
@@ -40,5 +57,32 @@ struct AccountUsage: Decodable {
             }), current.used_percent >= start.used_percent else { return nil }
             return Change(seconds:current.limit_window_seconds,points:current.used_percent-start.used_percent)
         }
+    }
+}
+
+/// A read-only projection of explicit server fields. Do not derive an
+/// entitlement, model selection or inference speed from plan or local pacing.
+struct SessionModelReport: Equatable, Sendable {
+    private(set) var model: String?
+    private(set) var speed: String?
+
+    init(_ fields: [String:Any] = [:]) { merge(fields) }
+
+    mutating func merge(_ fields: [String:Any]) {
+        if fields["model"] != nil {
+            let reported = Self.name(fields["model"])
+            if model != reported { speed = nil }
+            model = reported
+        }
+        if fields["model_speed"] != nil {
+            speed = Self.name(fields["model_speed"])
+        }
+    }
+
+    static func name(_ input: Any?) -> String? {
+        guard let value = input as? String, !value.isEmpty, value.utf8.count <= 96,
+              value.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
+                    (97...122).contains($0) || [45,46,47,58,95].contains($0) }) else { return nil }
+        return value
     }
 }

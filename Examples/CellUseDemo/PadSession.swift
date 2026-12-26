@@ -41,7 +41,7 @@ struct PadPreferences: View {
                     Text("Fast").tag("fast")
                 }.pickerStyle(.segmented)
                 Toggle("Use compact landscape video",isOn:$compactStream)
-                Text("Model and inference speed unavailable. Screen checks remain enabled.").font(.footnote)
+                Text("Local timing only. Model speed changes are unavailable. Screen checks remain enabled.").font(.footnote)
             }
             CaptionPreferences()
             Section("Captions") {
@@ -58,6 +58,9 @@ struct PadPreferences: View {
             }
             Button("Restore defaults") {
                 language = ""; reply = ""; style = ""; pace = "balanced"
+                for key in ["pad.localCaptions","pad.recognitionLanguage","pad.systemCaptions"] {
+                    UserDefaults.standard.removeObject(forKey:key)
+                }
                 size = 17; theme = ""; blue = false; solid = false; compactStream = false; hidePointer = false; quietBanner = false
             }
         }.navigationTitle("Interaction")
@@ -98,7 +101,6 @@ private struct AudioBloom: View {
 
 struct PadSession: View {
     let live: GlideLive
-    let account: GlideAccount
     let title: String
     let detail: String
     let togglePause: () -> Void
@@ -108,12 +110,45 @@ struct PadSession: View {
     @State private var expanded = false
     @State private var draft = ""
     @State private var confirm = false
-    @State private var usage: AccountUsage?
+    @AppStorage("pad.pace") private var pace = "balanced"
     @AppStorage("pad.size") private var size = 17.0
     @AppStorage("pad.blue") private var blue = false
     @AppStorage("pad.solid") private var solid = false
-    @Environment(\.locale) private var locale
-    @Environment(\.scenePhase) private var phase
+    private var localPace: LocalizedStringKey {
+        switch pace {
+        case "slow": "Deliberate"
+        case "fast": "Fast"
+        default: "Balanced"
+        }
+    }
+
+    private var statusDetails: some View {
+        VStack(alignment:.leading,spacing:7) {
+            LabeledContent("Local session") {
+                Text(live.sessionStart,style:.timer).monospacedDigit().fixedSize()
+            }
+            TimelineView(.periodic(from:.now,by:1)) { _ in
+                let seconds = live.diagnostics.sharedMilliseconds / 1000
+                LabeledContent("Sharing duration",value:String(format:"%d:%02d:%02d",seconds/3600,(seconds/60)%60,seconds%60))
+                LabeledContent("Commands declined",value:String(live.diagnostics.declinedCount))
+            }
+            LabeledContent("Actions delivered",value:String(live.inputs))
+            LabeledContent("Local action speed") { Text(localPace) }
+            LabeledContent("Session model") {
+                if let value = live.modelReport.model { Text(verbatim:value) } else { Text("Not reported") }
+            }
+            LabeledContent("Model speed") {
+                if let value = live.modelReport.speed { Text(verbatim:value) } else { Text("Not reported") }
+            }
+            Divider()
+            if let usage = live.usage, let stamp = live.usageReadAt {
+                LabeledContent("Account usage") { Text(stamp,style:.time) }
+                AccountWindowRows(usage:usage)
+            } else {
+                LabeledContent("Account usage") { Text("Unavailable") }
+            }
+        }.font(.footnote).privacySensitive().padding(.horizontal,12)
+    }
 
     private var caption: some View {
         HStack(spacing:10) {
@@ -122,10 +157,10 @@ struct PadSession: View {
             } label: {
                 VStack(spacing:3) {
                     Text(LocalizedStringKey(title)).font(.caption.bold())
-                    if !detail.isEmpty {
+                    if !detail.isEmpty || !live.assistantCaption.isEmpty || live.note != nil {
                         Group {
                             if !live.assistantCaption.isEmpty && live.issue == nil && !live.paused {
-                                Text(verbatim:live.assistantCaption)
+                                Text(verbatim:live.assistantCaption).truncationMode(.head)
                             } else if let note = live.note, live.issue == nil && !live.paused {
                                 Text(verbatim:note.text)
                             } else { Text(LocalizedStringKey(detail)) }
@@ -164,8 +199,8 @@ struct PadSession: View {
                     if !live.captionProblem.isEmpty {
                         Text(verbatim:live.captionProblem).font(.footnote).foregroundStyle(.orange)
                     }
-                    if let peak = usage?.highestUsage, peak >= 90 {
-                        Text(LocalizedStringKey(peak >= 100 ? "Usage limit reached" : "Usage above 90%"))
+                    if let warning = live.usage?.warning {
+                        Text(LocalizedStringKey(warning == .reached ? "Account window limit reached" : "Account window at least 90% used"))
                             .font(.footnote).foregroundStyle(.orange)
                     }
                     if live.connected {
@@ -184,11 +219,7 @@ struct PadSession: View {
                             .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     if expanded {
-                        HStack {
-                            Text("Local session")
-                            Text(live.sessionStart,style:.timer).monospacedDigit().fixedSize()
-                            Text("Actions: \(live.inputs)")
-                        }.font(.footnote)
+                        statusDetails
                         Text("Sharing stops when paused or ended.").font(.footnote)
                     }
                 } else if expanded {
@@ -210,16 +241,6 @@ struct PadSession: View {
             Button("Cancel",role:.cancel) {}
         } message: {
             Text("Your request, screen and microphone will be shared with OpenAI until paused or stopped.")
-        }
-        .task(id:live.active && phase == .active) {
-            usage = nil
-            guard live.active && phase == .active else { return }
-            while !Task.isCancelled {
-                do { try await Task.sleep(for:.seconds(60)) } catch { return }
-                let snapshot = await account.usage()
-                guard !Task.isCancelled else { return }
-                usage = snapshot
-            }
         }
         .onChange(of:live.active) { _,_ in expanded = false; draft = "" }
     }

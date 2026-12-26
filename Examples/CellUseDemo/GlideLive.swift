@@ -67,16 +67,18 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private var noteExpiry: Task<Void,Never>?
     private var acceptingNotesSince = Double.infinity
 
-    private func display(_ next: SessionNote?, arrival: Double? = nil) {
-        guard streaming else { return }
+    private func display(_ next: SessionNote?, arrival: Double? = nil, keyboardPrompt: Bool = false) {
+        // The next action is the user's decision. Preserve the instruction
+        // while waiting, even if a reply just arrived or a label follows it.
+        guard streaming, keyboardPrompt || !keyboard.pending else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if ReplyPipeline.shouldIgnoreDisplay(
+        if !keyboardPrompt && ReplyPipeline.shouldIgnoreDisplay(
             incoming:next,
             current:note,
             isLocal:arrival == nil,
             sinceLastServerReply:now - lastServerReplyAt
         ) { return }
-        if let next, next.kind == .help, arrival == nil {
+        if !keyboardPrompt, let next, next.kind == .help, arrival == nil {
             if let lastHelp, lastHelp.text == next.text, now - lastHelp.time < 15 { return }
             lastHelp = (next.text,now)
         }
@@ -84,6 +86,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         let start = ProcessInfo.processInfo.systemUptime
         noteExpiry?.cancel()
         note = next
+        if next?.needsAlert == true { clearAssistant() }
         if let next, next.needsAlert, arrival != nil {
             lastServerReplyAt = start
         }
@@ -110,7 +113,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard let next else { return }
         let lifetime: Int = switch next.kind {
         case .reply: 24
-        case .done, .help: 18
+        case .done, .help: keyboardPrompt ? Int(KeyboardDraft.lifetime) : 18
         case .progress: 5
         }
         noteExpiry = Task { [weak self] in
@@ -145,6 +148,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     }
 
     private func clearNotes() {
+        clearAssistant()
         lastHelp = nil
         lastServerReplyAt = -Double.infinity
         acceptingNotesSince = .infinity
@@ -163,6 +167,28 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private(set) var userCaption = ""
     private(set) var captionProblem = ""
     private(set) var assistantCaption = ""
+    @ObservationIgnored private var replyStream = StreamingReply()
+    @ObservationIgnored private var captionExpiry: Task<Void,Never>?
+    private func clearAssistant() {
+        captionExpiry?.cancel()
+        captionExpiry = nil
+        replyStream.retire()
+        assistantCaption = ""
+        activity.setAssistant("")
+    }
+
+    private func show(_ fragment: AssistantFragment, arrival: Double) {
+        guard streaming, !checking, !keyboard.pending, arrival >= acceptingNotesSince,
+              note?.kind != .help, replyStream.receive(fragment) else { return }
+        assistantCaption = replyStream.text
+        activity.setAssistant(assistantCaption)
+        captionExpiry?.cancel()
+        captionExpiry = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(8)) } catch { return }
+            self?.clearAssistant()
+        }
+    }
+
     @ObservationIgnored private let subtitles = OnDeviceCaptions()
     var speakerSnapshot: UInt64 { streaming ? capture?.playbackSnapshot ?? 0 : 0 }
 
@@ -280,6 +306,40 @@ private final class Events: NSObject, RTCDataChannelDelegate {
 
 
     private weak var usageAccount: GlideAccount?
+    @ObservationIgnored private var usageMonitor: Task<Void,Never>?
+    private(set) var usage: AccountUsage?
+    private(set) var usageReadAt: Date?
+    private(set) var modelReport = SessionModelReport()
+
+    private func observeUsage(_ initial: Task<AccountUsage?,Never>) {
+        usageMonitor?.cancel()
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let call = generation
+        usageMonitor = Task { [weak self] in
+            var sample = await initial.value
+            while !Task.isCancelled, self?.generation == call, self?.active == true {
+                self?.usage = sample
+                self?.usageReadAt = sample == nil ? nil : Date()
+                self?.updateUsageWarning()
+                do { try await Task.sleep(for:.seconds(60)) } catch { return }
+                guard !Task.isCancelled, self?.generation == call,
+                      let account = self?.usageAccount else { return }
+                sample = await account.usage()
+            }
+        }
+    }
+
+    private func updateUsageWarning() {
+        guard connected else { return }
+        let text: String?
+        switch usage?.warning {
+        case .near: text = String(localized:"Account window at least 90% used")
+        case .reached: text = String(localized:"Account window limit reached")
+        case nil: text = nil
+        }
+        activity.setUsageWarning(text)
+    }
+
     private var armed = false
     var streaming: Bool { connected && armed }
 
@@ -393,6 +453,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     message = "Reconnecting the microphone…"
                     microphone?.isEnabled = false
                     subtitles.stop()
+        captionProblem = ""
                     capture?.stopCapture()
                     do {
                         try await Task.sleep(for:.milliseconds(250))
@@ -439,6 +500,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         audioMonitor?.cancel(); audioMonitor = nil; audioReady = false
         microphone?.isEnabled = false
         subtitles.stop()
+        captionProblem = ""
         capture?.stopCapture()
         recordInput()
         try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
@@ -486,6 +548,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         cancelContact()
         recordInput()
         subtitles.stop()
+        captionProblem = ""
         capture?.stopCapture()
         clearNotes()
         let failureIssue: ControlIssue? = switch end {
@@ -497,7 +560,13 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         activity.end(issue:failureIssue)
         issue = nil
         diagnostics.finish(end)
+        usageMonitor?.cancel()
+        usageMonitor = nil
+        usage = nil
+        usageReadAt = nil
+        modelReport = SessionModelReport()
         if let usageAccount { diagnostics.measureEnd(usageAccount) }
+        usageAccount = nil
         needsUnmute = false
         openingRequest = ""
         active = false; connected = false; generation = UUID()
@@ -537,6 +606,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         openingRequest = request
         keyboardEnabled = UIDevice.current.userInterfaceIdiom == .pad && KeyboardDelivery.enabled
         sessionStart = Date()
+        replyStream = StreamingReply()
+        captionProblem = ""
         active = true; message = "Connecting…"; device = session
         frameModel = model
         origin = ProcessInfo.processInfo.systemUptime
@@ -556,6 +627,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         diagnostics.viewport(viewport.width,viewport.height)
         usageAccount = account
         diagnostics.measureStart(meter)
+        observeUsage(meter)
         failure = .connectionFailed
         audioObserver = NotificationCenter.default.addObserver(forName:AVAudioSession.interruptionNotification,
             object:AVAudioSession.sharedInstance(),queue:.main) { [weak self] note in
@@ -628,7 +700,8 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         openingRequest = ""
         let answer = try await account.answer(pc.localDescription?.sdp ?? offer.sdp,width:cursor.width,height:cursor.height,pairedLaunchAvailable:skydive_launch_available(),initialRequest:request,keyboardEnabled:keyboardEnabled)
         try Task.checkCancellation()
-        try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer))
+        modelReport = answer.report
+        try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:answer.sdp))
         for _ in 0..<750 where data.readyState != .open { try await Task.sleep(for:.milliseconds(20)) }
         try Task.checkCancellation()
         guard data.readyState == .open else { throw GlideError("Could not open Skydive’s command channel.") }
@@ -639,6 +712,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         activity.start(pause:{ [weak self] in self?.pause() },stop:{ [weak self] in self?.stop() })
         diagnostics.connected()
         connected = true
+        updateUsageWarning()
         resume(model)
         try Task.checkCancellation()
         let renderer = SkydiveRenderer(width:cursor.width,height:cursor.height)
@@ -768,6 +842,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard active else { return }
         switch feedback {
         case .ignore: return
+        case .assistant(let fragment): show(fragment,arrival:arrival)
         case .label(let progress):
             if !checking, arrival >= acceptingNotesSince { display(progress,arrival:arrival) }
         case .inkBatch(let commands):
@@ -835,6 +910,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             return
         }
         switch event["type"] as? String {
+        case "session.created", "session.updated":
+            if let fields = event["session"] as? [String:Any] { modelReport.merge(fields) }
+            return
         case "computer.safety.started": cancelContact(); checking = true; keyboard.cancel(); return
         case "computer.safety.finished":
             guard event["outcome"] as? String != "blocked" else { failure = .safetyBlocked; throw GlideError("OpenAI blocked the action.") }
@@ -1206,6 +1284,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         },completed:{ [weak self] sent in
             guard let self, self.generation == session, self.keyboardCommand == id else { return }
             self.keyboardCommand = nil
+            if self.streaming { self.display(nil) }
             let now = ProcessInfo.processInfo.systemUptime
             let accepted = sent && self.streaming && !self.checking && self.transition == boundary
             var receipt: [String:Any] = ["command_id":id,"status":accepted ? "succeeded" : "failed",
@@ -1232,7 +1311,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         keyboardCommand = id
         clearPreview()
         frameTime = .distantPast
-        display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"))
+        display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"),keyboardPrompt:true)
         return true
     }
 }

@@ -171,11 +171,11 @@ struct SessionVault {
               (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled,
               session?.access == current.access,
               let snapshot = try? JSONDecoder().decode(AccountUsage.self,from:data),
-              !snapshot.windows.isEmpty else { return nil }
+              snapshot.plan != nil || !snapshot.currentWindows.isEmpty else { return nil }
         return snapshot
     }
 
-    func answer(_ sdp: String, width: Int, height: Int, pairedLaunchAvailable: Bool, initialRequest: String = "", keyboardEnabled: Bool = false) async throws -> String {
+    func answer(_ sdp: String, width: Int, height: Int, pairedLaunchAvailable: Bool, initialRequest: String = "", keyboardEnabled: Bool = false) async throws -> (sdp: String, report: SessionModelReport) {
         if let current = session, let expiry = current.expires, expiry.timeIntervalSinceNow < 90 {
             try await renew(current)
         }
@@ -290,6 +290,6 @@ struct SessionVault {
               let transport = json["transport"] as? [String:Any], let answer = transport["sdp"] as? String else {
             throw GlideError("Skydive declined the session (HTTP \(status)). Check access and usage limits. The unofficial protocol may have changed.")
         }
-        return answer
+        return (answer,SessionModelReport(json["session"] as? [String:Any] ?? json))
     }
 }

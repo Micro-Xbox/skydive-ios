@@ -8,9 +8,11 @@ import Foundation
 import Network
 @main struct Check {
     @MainActor static func main() async throws {
-        let key = KeyboardKey.generate()
-        let host = KeyboardDelivery(authorizedKey:{ key })
-        let text = "中文 iPad Pro 测试 🇨🇳"
+        let keyboard = KeyboardPairing(), app = KeyboardPairing()
+        let key = keyboard.localKey(peer:app.marker)!
+        let host = KeyboardDelivery(authorizedKey:{ app.localKey(peer:keyboard.marker) })
+        let prefix = "中文 iPad Pro 测试 🇨🇳e\u{301}"
+        let text = prefix + String(repeating:"\"",count:8192-prefix.utf8.count)
         var dispatched: Bool?
         let ok = host.begin(text,valid:{ true },completed:{ dispatched = $0 })
         precondition(ok && host.pending)
@@ -36,7 +38,7 @@ import Network
             return answer
         }
         let draft = try await request(.init(operation:.fetch))
-        precondition(draft.text == text && draft.operation == .preview && dispatched == nil)
+        precondition(draft.text?.utf8.elementsEqual(text.utf8) == true && draft.operation == .preview && dispatched == nil)
         let accepted = try await request(.init(operation:.approve,ticket:draft.ticket))
         precondition(accepted.operation == .permit && dispatched == nil)
         let ack = try await request(.init(operation:.submitted,ticket:draft.ticket))

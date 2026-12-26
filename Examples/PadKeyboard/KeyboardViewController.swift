@@ -29,6 +29,8 @@ import UIKit
         state.reset()
         super.viewWillDisappear(animated)
     }
+    override func textDidChange(_ textInput: (any UITextInput)?) { state.checkDocument() }
+    override func selectionDidChange(_ textInput: (any UITextInput)?) { state.checkDocument() }
     override func textWillChange(_ textInput: (any UITextInput)?) { state.clearOffer() }
     override func selectionWillChange(_ textInput: (any UITextInput)?) { state.clearOffer() }
 }
@@ -45,6 +47,7 @@ import UIKit
     var uppercase = false
     var tip = ""
     private(set) var offer: KeyboardPacket?
+    private var composition: UUID?
     private var document: UUID?
     private(set) var busy = false
     @ObservationIgnored private var connection: NWConnection?
@@ -53,19 +56,30 @@ import UIKit
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     var candidates: [PinyinIndex.Choice] { Self.index.candidates(buffer) }
 
+    func checkDocument() {
+        let current = controller?.textDocumentProxy.documentIdentifier
+        if let document, current != document { clearOffer() }
+        if let composition, current != composition { buffer = ""; self.composition = nil }
+    }
+
     func type(_ text: String) {
+        checkDocument()
         guard !busy, offer == nil else { return }
         tip = ""
         if chinese && !numbers && text.count == 1 && text.first?.isASCII == true && text.first?.isLetter == true {
+            composition = controller?.textDocumentProxy.documentIdentifier
             if buffer.count < 40 { buffer += text.lowercased() }
         } else {
-            if !buffer.isEmpty { choose(candidates.first ?? .init(text:buffer,consumed:buffer.count)) }
-            controller?.textDocumentProxy.insertText(text)
+            let prefix = Self.index.completion(buffer)
+            buffer = ""
+            composition = nil
+            controller?.textDocumentProxy.insertText(prefix + text)
             uppercase = false
         }
     }
 
     func choose(_ candidate: PinyinIndex.Choice) {
+        checkDocument()
         guard !busy, offer == nil, candidate.consumed <= buffer.count else { return }
         buffer.removeFirst(candidate.consumed)
         controller?.textDocumentProxy.insertText(candidate.text)
@@ -78,6 +92,7 @@ import UIKit
     }
 
     func erase() {
+        checkDocument()
         if !buffer.isEmpty { buffer.removeLast() }
         else { controller?.textDocumentProxy.deleteBackward() }
     }
@@ -88,19 +103,21 @@ import UIKit
     func pair() {
         guard let controller, controller.hasFullAccess else { tip = "AI 接收需要完全访问"; return }
         guard let marker = controller.textDocumentProxy.documentContextBeforeInput,
-              KeyboardDraft.pairingMarker(marker),
               (controller.textDocumentProxy.documentContextAfterInput ?? "").isEmpty else {
             tip = "请先在 Skydive 设置中开始配对"; return
         }
-        let key = KeyboardKey.generate()
+        let pairing = KeyboardPairing()
+        guard let key = pairing.localKey(peer:marker) else {
+            tip = "请先在 Skydive 设置中开始配对"; return
+        }
         guard KeyboardKey.save(key) else { tip = "无法保存配对，请解锁设备"; return }
-        controller.textDocumentProxy.insertText(key.base64EncodedString())
+        controller.textDocumentProxy.insertText(pairing.marker)
         tip = "请查看 Skydive 配对状态"
     }
 
     func reset() {
         clearOffer()
-        buffer = ""; tip = ""; numbers = false; uppercase = false
+        composition = nil; buffer = ""; tip = ""; numbers = false; uppercase = false
     }
 
     func clearOffer() {

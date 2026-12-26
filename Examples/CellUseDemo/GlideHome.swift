@@ -46,6 +46,7 @@ struct GlideHome: View {
             if let issue = live.issue { return issue.title }
             if live.paused { return "Paused" }
             if live.quietInput { return "No sound detected" }
+            if !live.assistantCaption.isEmpty { return "Reply" }
             if let note = live.note {
                 switch note.kind {
                 case .reply: return "Reply"
@@ -144,7 +145,7 @@ struct GlideHome: View {
 
     @ViewBuilder private var surface: some View {
         if isPad && (live.active || (canStart && account.signedIn && reconnect == nil && !account.busy && problem.isEmpty && live.message.isEmpty)) {
-            PadSession(live:live,account:account,title:title,detail:subtitle,togglePause:{
+            PadSession(live:live,title:title,detail:subtitle,togglePause:{
                 if live.paused { live.resumeFromButton(model) } else { live.pause() }
             },openReply:{
                 if let note = live.note {
@@ -514,18 +515,7 @@ private struct RunDetails: View {
                 if account.signedIn {
                     Section("Account usage") {
                         if let usage {
-                            LabeledContent("Plan",value:usage.plan_type ?? "—")
-                            Text("Absolute quota unavailable. Percentages are per window.").font(.footnote)
-                            ForEach(usage.windows.indices,id:\.self) { i in
-                                let window = usage.windows[i]
-                                VStack(alignment:.leading,spacing:5) {
-                                    LabeledContent(window.label,value:window.remaining + " left")
-                                    LabeledContent("Used",value:(window.used_percent/100).formatted(.percent.precision(.fractionLength(0...2))))
-                                    ProgressView(value:100-window.used_percent,total:100)
-                                    Text("Resets " + Date(timeIntervalSince1970:Double(window.reset_at)).formatted(date:.abbreviated,time:.shortened))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
+                            AccountWindowRows(usage:usage)
                         } else if loading { ProgressView() }
                         else { Text("Account limits unavailable. Pull down to retry.") }
                     }

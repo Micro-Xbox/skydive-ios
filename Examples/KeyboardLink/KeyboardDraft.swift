@@ -20,9 +20,10 @@ enum KeyboardDraft {
         }
     }
 
-    static func pairingMarker(_ text: String) -> Bool {
-        text.hasPrefix("Skydive#") && text.utf8.count == 14 &&
-        text.utf8.suffix(6).allSatisfy { (48...57).contains($0) }
+    static func pairingPublicKey(_ marker: String) -> Data? {
+        guard marker.hasPrefix("SD80#"), marker.utf8.count == 49,
+              let data = Data(base64Encoded:String(marker.dropFirst(5))), data.count == 32 else { return nil }
+        return data
     }
 }
 
@@ -35,6 +36,39 @@ struct KeyboardPacket: Codable, Sendable {
     var ticket: UUID?
     var text: String?
     var expires: Double?
+
+    // Keep the authenticated datagram below 9 KiB even for 8192 bytes of
+    // quotes, slashes or newlines. JSON-escaping the draft can double its size.
+    func encoded() throws -> Data {
+        var header = self
+        header.text = nil
+        var bytes = try JSONEncoder().encode(header)
+        bytes.append(0)
+        if let text {
+            guard operation == .preview, KeyboardDraft.permitted(text) else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            bytes.append(contentsOf:text.utf8)
+        }
+        guard bytes.count < 9000 else { throw CocoaError(.coderInvalidValue) }
+        return bytes
+    }
+
+    static func decode(_ bytes: Data) throws -> Self {
+        guard bytes.count < 9000, let separator = bytes.firstIndex(of:0) else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        var packet = try JSONDecoder().decode(Self.self,from:Data(bytes[..<separator]))
+        let body = bytes[bytes.index(after:separator)...]
+        guard packet.text == nil else { throw CocoaError(.coderInvalidValue) }
+        if packet.operation == .preview {
+            guard let draft = String(data:body,encoding:.utf8), KeyboardDraft.permitted(draft) else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            packet.text = draft
+        } else if !body.isEmpty { throw CocoaError(.coderInvalidValue) }
+        return packet
+    }
 }
 
 /// Requests must be authenticated before entering this state machine. The

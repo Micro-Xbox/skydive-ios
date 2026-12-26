@@ -3,6 +3,7 @@ import SwiftUI
 struct KeyboardSetup: View {
     @AppStorage("pad.keyboard") private var enabled = false
     @State private var paired = KeyboardKey.load() != nil
+    @State private var pairing: KeyboardPairing?
     @State private var marker = ""
     @State private var response = ""
     @State private var sample = ""
@@ -26,7 +27,9 @@ struct KeyboardSetup: View {
                     Button(paired ? "重新配对" : "开始配对") {
                         test.cancel()
                         status = ""
-                        marker = "Skydive#" + String(Int.random(in:100000...999999))
+                        let local = KeyboardPairing()
+                        pairing = local
+                        marker = local.marker
                         response = marker
                         focus = .setup
                     }
@@ -44,7 +47,7 @@ struct KeyboardSetup: View {
                             guard !marker.isEmpty, value != marker else { return }
                             defer { closeSetup() }
                             guard value.hasPrefix(marker),
-                                  let bytes = Data(base64Encoded:String(value.dropFirst(marker.count))),
+                                  let bytes = pairing?.localKey(peer:String(value.dropFirst(marker.count))),
                                   KeyboardKey.save(bytes) else {
                                 status = "配对失败，请重试"; return
                             }
@@ -80,7 +83,7 @@ struct KeyboardSetup: View {
                             status = "无法启动接收，请重新配对"
                         }
                     }
-                    if sample == phrase { Label("样例文字完全匹配",systemImage:"checkmark.circle.fill") }
+                    if sample.utf8.elementsEqual(phrase.utf8) { Label("样例文字完全匹配",systemImage:"checkmark.circle.fill") }
                 }
             }
             Section("在其他 App 中使用") {
@@ -94,6 +97,6 @@ struct KeyboardSetup: View {
     }
 
     private func closeSetup() {
-        marker = ""; response = ""; focus = nil
+        marker = ""; response = ""; pairing = nil; focus = nil
     }
 }

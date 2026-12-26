@@ -188,6 +188,28 @@ let usage = try JSONDecoder().decode(AccountUsage.self,from:Data(raw.replacingOc
 precondition(usage.changes(since:baseline).first?.points == 2)
 let reset = try JSONDecoder().decode(AccountUsage.self,from:Data(raw.replacingOccurrences(of:"12345",with:"56789").utf8))
 precondition(usage.changes(since:reset).isEmpty)
+let planOnly80 = try JSONDecoder().decode(AccountUsage.self,from:Data(#"{"plan_type":"pro"}"#.utf8))
+precondition(planOnly80.plan == "pro" && planOnly80.warning == nil && planOnly80.windows.isEmpty)
+let future80 = #"{"plan_type":"team","rate_limit":{"primary_window":{"used_percent":90,"limit_window_seconds":18000,"reset_at":4102444800},"secondary_window":{"used_percent":100,"limit_window_seconds":604800,"reset_at":12345}}}"#
+func parsed80(_ input: String) throws -> AccountUsage { try JSONDecoder().decode(AccountUsage.self,from:Data(input.utf8)) }
+let valid80 = try parsed80(future80)
+precondition(valid80.currentWindows.count == 1 && valid80.warning == .near && valid80.highestUsage == 90)
+precondition(valid80.current(at:Date(timeIntervalSince1970:4102444800)).isEmpty)
+let exhausted80 = try parsed80(future80.replacingOccurrences(of:"12345",with:"4102444801"))
+precondition(exhausted80.warning == .reached)
+let broken80 = try parsed80(future80.replacingOccurrences(of:"90",with:"null").replacingOccurrences(of:"12345",with:"4102444801"))
+precondition(broken80.currentWindows.count == 1 && broken80.warning == .reached)
+let invalid80 = try parsed80(future80.replacingOccurrences(of:"90",with:"101"))
+precondition(invalid80.warning == nil && invalid80.currentWindows.isEmpty)
+var report80 = SessionModelReport(["reasoning_effort":"low","plan_type":"pro","speed":"fast","model":3])
+precondition(report80.model == nil && report80.speed == nil)
+report80.merge(["model":"fixture-model","model_speed":"Default"])
+precondition(report80.model == "fixture-model" && report80.speed == "Default")
+report80.merge(["model":"different-model"])
+precondition(report80.model == "different-model" && report80.speed == nil)
+report80.merge(["model":"bad\nreport","model_speed":String(repeating:"x",count:5000)])
+precondition(report80.model == nil && report80.speed == nil)
+print("PASS: current windows, per-window failures, resets, warnings and read-only explicit model metadata")
 var swipeCursor = GlideCursor(width:720,height:1500)
 _ = try swipeCursor.decode(["type":"computer.move","x":36.0,"y":150.0])
 _ = try swipeCursor.contact(["type":"computer.drag"])
@@ -283,6 +305,37 @@ precondition(!ReplyPipeline.nextInkCoalesces(in:batchUpdates,after:0,receipts:se
 precondition(!ReplyPipeline.nextInkCoalesces(in:batchUpdates,after:2,receipts:seenReceipts,allowed:true))
 precondition(!ReplyPipeline.nextInkCoalesces(in:batchUpdates,after:3,receipts:seenReceipts,allowed:true))
 // Off-main-actor fast-path classification for pure reply / label messages.
+func streamFragment(_ event: String, _ id: String, _ part: String, _ body: String) throws -> AssistantFragment {
+    let done = event.hasSuffix(".done")
+    let field = done ? (event.contains("audio") ? "transcript" : "text") : "delta"
+    let data = try JSONSerialization.data(withJSONObject: [
+        "type":event, "event_id":id, "item_id":part, "content_index":0, field:body
+    ])
+    guard case .assistant(let fragment) = ReplyPipeline.extractFastFeedback(from:data) else { fatalError("bad fragment") }
+    return fragment
+}
+var stream80 = StreamingReply()
+let part80a = try streamFragment("response.output_audio_transcript.delta","e0","a","请打开 ")
+let part80b = try streamFragment("response.output_audio_transcript.delta","e1","a","Notes")
+let part80c = try streamFragment("response.output_audio_transcript.done","e2","a","请打开 Notes。")
+precondition(stream80.receive(part80a))
+precondition(!stream80.receive(part80a))
+precondition(stream80.receive(part80b) && stream80.text == "请打开 Notes")
+precondition(stream80.receive(part80c) && stream80.text == "请打开 Notes。")
+let late80 = try streamFragment("response.output_audio_transcript.delta","e3","a","👋")
+precondition(!stream80.receive(late80) && stream80.text == "请打开 Notes。")
+let long80 = try streamFragment("response.output_text.delta","e4","b",String(repeating:"👩🏽‍💻你好",count:1200))
+precondition(stream80.receive(long80) && stream80.text.utf8.count <= 8192 && stream80.text.hasSuffix("👩🏽‍💻你好"))
+let corrected80 = try streamFragment("response.output_text.done","e5","b","已打开。")
+precondition(stream80.receive(corrected80) && stream80.text == "已打开。")
+let cancel80 = try streamFragment("response.output_text.delta","e6","c","English")
+precondition(stream80.receive(cancel80))
+stream80.retire()
+let stale80 = try streamFragment("response.output_text.done","e7","c","Cancelled")
+precondition(!stream80.receive(stale80) && stream80.text.isEmpty)
+precondition(ReplyPipeline.extractFastFeedback(from:Data(#"{"type":"response.output_text.delta","delta":"bad"}"#.utf8)) == nil)
+precondition(ReplyPipeline.extractFastFeedback(from:Data(#"{"type":"response.function_call_arguments.delta","event_id":"x","item_id":"a","content_index":0,"delta":"bad"}"#.utf8)) == nil)
+print("PASS: conditional Realtime captions, final corrections, mixed Unicode, bounded buffers, replay and cancel")
 let pureInkJSON = Data(#"{"type":"computer.commands","updates":[{"op":"ready","command_id":"r1","command":{"type":"computer.ink","tool":"text1","text":"Part A"}},{"op":"ready","command_id":"r2","command":{"type":"computer.ink","tool":"text","text":"Part B"}},{"op":"ready","command_id":"r3","command":{"type":"computer.annotations.clear"}}]}"#.utf8)
 guard case .inkBatch(let fastCmds) = ReplyPipeline.extractFastFeedback(from:pureInkJSON) else { fatalError("Expected fast ink batch") }
 precondition(fastCmds.count == 3 && fastCmds[0].note?.text == "Part A" && fastCmds[1].note?.text == "Part B" && fastCmds[2].isClear)

@@ -25,6 +25,18 @@ struct PinyinIndex {
         let consumed: Int
     }
 
+    /// Commit every remaining syllable before punctuation, preserving any
+    /// unrecognized suffix as literal letters rather than reordering it.
+    func completion(_ text: String) -> String {
+        var rest = text
+        var result = ""
+        while let first = candidates(rest).first {
+            result += first.text
+            rest.removeFirst(first.consumed)
+        }
+        return result + rest
+    }
+
     func candidates(_ text: String) -> [Choice] {
         guard !text.isEmpty, text.utf8.count <= 40,
               text.utf8.allSatisfy({ (97...122).contains($0) }) else { return [] }
