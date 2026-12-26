@@ -45,6 +45,7 @@ struct GlideHome: View {
         if live.connected {
             if let issue = live.issue { return issue.title }
             if live.paused { return "Paused" }
+            if live.voiceMuted && live.note == nil && live.assistantCaption.isEmpty { return "Voice muted" }
             if live.quietInput { return "No sound detected" }
             if !live.assistantCaption.isEmpty { return "Reply" }
             if let note = live.note {
@@ -65,6 +66,7 @@ struct GlideHome: View {
     private var subtitle: String {
         if reconnect != nil { return "Keep your iPhone upright while Skydive connects." }
         if let issue = live.issue { return issue.hint }
+        if live.voiceMuted && live.streaming && live.note == nil { return "Screen sharing continues. The microphone stays active locally." }
         if live.active { return live.quietInput || live.paused ? live.message : live.note?.text ?? live.message }
         if account.busy {
             if account.code.isEmpty { return "Finish signing in with OpenAI." }

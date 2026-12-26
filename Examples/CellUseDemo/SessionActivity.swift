@@ -167,6 +167,12 @@ import Foundation
         publish()
     }
 
+    func setVoiceMuted(_ muted: Bool) {
+        state.voiceMuted = muted
+        if muted { state.caption = nil; state.levels = Array(repeating:0,count:5) }
+        if sessionActive { publish() }
+    }
+
     func setCaption(_ text: String) {
         let prefs = UserDefaults.standard
         let visible = sessionActive && state.sharingActive && !text.isEmpty &&

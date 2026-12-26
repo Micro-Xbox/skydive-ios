@@ -159,7 +159,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private(set) var issue: ControlIssue? {
         didSet { activity.setIssue(issue) }
     }
-    var microphoneSnapshot: UInt64 { streaming ? capture?.waveformSnapshot ?? 0 : 0 }
+    var microphoneSnapshot: UInt64 { streaming && !voiceMuted ? capture?.waveformSnapshot ?? 0 : 0 }
     private(set) var sessionStart = Date()
     private var openingRequest = ""
     let monitor = PadVideoMonitor()
@@ -192,7 +192,26 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     @ObservationIgnored private let subtitles = OnDeviceCaptions()
     var speakerSnapshot: UInt64 { streaming ? capture?.playbackSnapshot ?? 0 : 0 }
 
+    private(set) var voiceMuted = false
+
+    func toggleVoice() {
+        guard streaming, let capture, let microphone else { return }
+        voiceMuted.toggle()
+        capture.voiceMuted = voiceMuted
+        microphone.isEnabled = !voiceMuted
+        activity.setVoiceMuted(voiceMuted)
+        if voiceMuted {
+            subtitles.stop()
+            captionProblem = ""
+            quietInput = false
+            if note == nil { activity.update(.sharing) }
+        } else {
+            startCaptions()
+        }
+    }
+
     private func startCaptions() {
+        guard !voiceMuted else { return }
         guard let audio = capture, UIDevice.current.userInterfaceIdiom == .pad else { return }
         subtitles.start(enable:{ [weak audio] in audio?.captioning = $0 },
             read:{ [weak audio] out in Int(audio?.readCaptionSamples(out,capacity:9600) ?? 0) },
@@ -221,8 +240,9 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         else if speakerSnapshot & 15 > 1 { state = "语音回复" }
         else if note?.kind == .reply { state = "Skydive 回复" }
         else if note?.kind == .progress { state = "处理中" }
+        else if voiceMuted { state = "语音已静音" }
         else { state = audioReady ? "正在聆听" : "连接中" }
-        let fallback = working ? "正在核对新画面" : "正在共享屏幕和麦克风"
+        let fallback = working ? "正在核对新画面" : (voiceMuted ? "正在共享屏幕" : "正在共享屏幕和麦克风")
         let message = assistantCaption.isEmpty ? note?.text : assistantCaption
         let reply = hidden && message != nil ? "已隐藏预览" : (message ?? fallback)
         monitor.record(MonitorFrame(image:source,trace:path,state:state,
@@ -373,7 +393,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             if AVAudioSession.sharedInstance().category == .record { try PhoneMic.activate() }
             else { try Self.activateAudio() }
         } catch { audioFailed(); return }
-        microphone?.isEnabled = true
+        microphone?.isEnabled = !voiceMuted
         guard capture?.startCapture() == true else {
             recordInput()
             audioFailed()
@@ -383,7 +403,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         acceptingNotesSince = ProcessInfo.processInfo.systemUptime
         issue = nil
         activity.ensureActive()
-        activity.update(.ready)
+        activity.update(voiceMuted ? .sharing : .ready)
         if let capture { activity.follow(capture) }
         startCaptions()
         monitorAudio()
@@ -411,7 +431,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         audioMonitor = Task {
             var health = AudioHealth(now:ProcessInfo.processInfo.systemUptime)
             while !Task.isCancelled && streaming {
-                do { try await Task.sleep(for:.milliseconds(audioReady ? 500 : (quietInput ? 400 : 125))) } catch { return }
+                do { try await Task.sleep(for:.milliseconds((audioReady || voiceMuted) ? 500 : (quietInput ? 400 : 125))) } catch { return }
                 guard !Task.isCancelled, streaming, peer === pc else { return }
                 let counters: MediaCounters = await withCheckedContinuation { reply in
                     pc.statistics { report in
@@ -441,7 +461,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 var measured = counters
                 measured.rawSignal = capture?.hasSignal
                 measured.deliveredFrames = capture?.deliveredFrames
-                switch health.update(measured,now:ProcessInfo.processInfo.systemUptime) {
+                switch health.update(measured,now:ProcessInfo.processInfo.systemUptime,voiceMuted:voiceMuted) {
                 case .pending: break
                 case .flowing:
                     if !audioReady {
@@ -474,7 +494,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                         guard !Task.isCancelled, streaming, peer === pc else { return }
                         try AVAudioSession.sharedInstance().setActive(false)
                         try PhoneMic.activate(alternate:true)
-                        microphone?.isEnabled = true
+                        microphone?.isEnabled = !voiceMuted
                         guard capture?.startCapture() == true else {
                             recordInput()
                             audioFailed()
@@ -547,7 +567,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         if armed { shareAfter = Date().addingTimeInterval(0.25) }
         if value, streaming, !announcedSharing, UIDevice.current.userInterfaceIdiom == .pad,
            !UserDefaults.standard.bool(forKey:"pad.quietBanner"), note?.needsAlert != true,
-           let hint = SessionNote(.progress,"正在共享屏幕和麦克风，可在此暂停或停止。") {
+           let hint = SessionNote(.progress,voiceMuted ? "正在共享屏幕，语音已静音。" : "正在共享屏幕和麦克风，可在此暂停或停止。") {
             announcedSharing = true
             if !activity.requestReply(hint) { deliverFallbackNotification(hint,hidden:false) }
         }
@@ -587,6 +607,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         usageAccount = nil
         needsUnmute = false
         openingRequest = ""
+        voiceMuted = false
         active = false; connected = false; generation = UUID()
         armed = false; paused = false
         audioMonitor?.cancel(); audioMonitor = nil; audioReady = false

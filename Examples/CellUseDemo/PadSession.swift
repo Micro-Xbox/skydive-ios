@@ -76,8 +76,11 @@ private struct AudioBloom: View {
     @State private var level: CGFloat = 0
     var body: some View {
         let follows = live.streaming && phase == .active && !reduce
+        let working = follows && live.note?.kind == .progress && live.issue == nil
         SkydiveBloom(size:42,listening:live.streaming,visible:follows)
             .scaleEffect(x:1 + level * 0.09,y:1 + level * 0.18)
+            .shadow(color:working ? Color.indigo.opacity(0.4) : .clear,radius:9)
+            .animation(reduce ? nil : .easeInOut(duration:0.35),value:working)
             .saturation(live.paused ? 0.25 : 1)
             .overlay(alignment:.bottomTrailing) {
                 if live.issue != nil { Image(systemName:"exclamationmark.circle.fill").foregroundStyle(.orange) }
@@ -168,7 +171,7 @@ struct PadSession: View {
                             } else if let note = live.note, live.issue == nil && !live.paused {
                                 Text(verbatim:note.text)
                             } else { Text(LocalizedStringKey(detail)) }
-                        }.font(.system(size:size)).lineLimit(expanded ? 8 : 3)
+                        }.font(.system(size:size)).lineLimit(expanded ? nil : 3)
                             .foregroundStyle(blue ? Color.blue : Color.primary)
                             .privacySensitive()
                     }
@@ -194,8 +197,12 @@ struct PadSession: View {
                 }.accessibilityLabel("Skydive")
                 if live.active {
                     if !live.userCaption.isEmpty {
-                        Text(verbatim:"你 · " + String(live.userCaption.suffix(72)))
-                            .font(.system(size:size)).lineLimit(3).privacySensitive()
+                        HStack(alignment:.firstTextBaseline,spacing:6) {
+                            Text("You").font(.caption.bold()).foregroundStyle(.secondary)
+                            Text(verbatim:expanded ? live.userCaption : String(live.userCaption.suffix(72)))
+                                .font(.system(size:size)).lineLimit(expanded ? nil : 3).truncationMode(.head)
+                                .foregroundStyle(blue ? Color.blue : Color.primary)
+                        }.privacySensitive()
                             .padding(.vertical,7).padding(.horizontal,14)
                             .background(.thinMaterial,in:RoundedRectangle(cornerRadius:18))
                     }
@@ -218,6 +225,11 @@ struct PadSession: View {
                     }
                     if expanded {
                         if live.streaming {
+                            Button {
+                                live.toggleVoice()
+                            } label: {
+                                Text(LocalizedStringKey(live.voiceMuted ? "Unmute voice" : "Mute voice"))
+                            }.keyboardShortcut("m",modifiers:[.command,.shift]).frame(minHeight:44)
                             Toggle("Review last action",isOn:Binding(get:{ live.monitor.enabled },
                                 set:{ live.monitor.setEnabled($0) }))
                             Text("Only for this session. Keep the last action frame in memory for 15 seconds. Pause to view it in Skydive.")

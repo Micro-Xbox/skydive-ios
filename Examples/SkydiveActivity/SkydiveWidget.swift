@@ -40,6 +40,7 @@ private struct SessionBanner: View {
             case .done: return chinese ? "完成" : "Done"
             }
         }
+        if state.voiceMuted == true { return chinese ? "共享屏幕 · 语音已静音" : "Sharing screen · Voice muted" }
         return chinese ? "屏幕与麦克风共享中" : "Sharing screen and mic"
     }
 

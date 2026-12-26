@@ -18,7 +18,7 @@ enum { Rate = 48000, Capacity = 8192 };
     atomic_int _status;
     Waveform _wave, _playbackWave;
     _Atomic(uint64_t) _snapshot, _playbackSnapshot;
-    atomic_bool _captioning;
+    atomic_bool _captioning, _voiceMuted;
     CaptionRing _captionSamples;
     int16_t _pcm[Capacity];
 }
@@ -31,6 +31,9 @@ static OSStatus capture(void *context, AudioUnitRenderActionFlags *flags,
     AudioBufferList input = { .mNumberBuffers = 1, .mBuffers = {{1,count*2,d->_pcm}} };
     OSStatus rc = AudioUnitRender(d->_unit,flags,time,1,count,&input);
     if (rc != noErr) { atomic_store(&d->_status,rc); return noErr; }
+    // Retain the duplex audio clock and playout route but discard speech
+    // before the meter, speech recognizer and WebRTC see the samples.
+    if (atomic_load(&d->_voiceMuted)) memset(d->_pcm,0,count*sizeof(*d->_pcm));
     atomic_fetch_add(&d->_received,count);
     atomic_store_explicit(&d->_snapshot,waveformAppend(&d->_wave,d->_pcm,count),memory_order_relaxed);
     if (!atomic_load(&d->_signal)) {
@@ -39,7 +42,7 @@ static OSStatus capture(void *context, AudioUnitRenderActionFlags *flags,
         }
     }
     if (atomic_load(&d->_sharing) && atomic_load(&d->_recording)) {
-        if (atomic_load_explicit(&d->_captioning,memory_order_relaxed))
+        if (atomic_load_explicit(&d->_captioning,memory_order_relaxed) && !atomic_load(&d->_voiceMuted))
             captionWrite(&d->_captionSamples,d->_pcm,count);
         rc = d->_deliver(flags,time,1,count,&input,NULL,nil);
         if (rc == noErr) atomic_fetch_add(&d->_sent,count);
@@ -141,6 +144,8 @@ static OSStatus playback(void *context, AudioUnitRenderActionFlags *flags,
 - (uint64_t)playbackSnapshot {
     return atomic_load(&_playing) ? atomic_load_explicit(&_playbackSnapshot,memory_order_relaxed) : 0;
 }
+- (BOOL)voiceMuted { return atomic_load(&_voiceMuted); }
+- (void)setVoiceMuted:(BOOL)value { atomic_store(&_voiceMuted,value); }
 - (BOOL)captioning { return atomic_load(&_captioning); }
 - (void)setCaptioning:(BOOL)enabled { atomic_store(&_captioning,enabled); }
 - (NSUInteger)readCaptionSamples:(int16_t *)outSamples capacity:(NSUInteger)capacity {

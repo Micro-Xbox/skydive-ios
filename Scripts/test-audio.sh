@@ -20,6 +20,15 @@ for reason in ["cpu","bandwidth","none","other"] {
     precondition(metrics.videoLimited == (reason == "cpu" || reason == "bandwidth"))
 }
 print("WebRTC CPU and bandwidth limits activate only on reported video pressure")
+var muteCheck = AudioHealth(now:0)
+for tick in 0...15 {
+    precondition(muteCheck.update(sample(0,0),now:Double(tick),voiceMuted:true) == .pending)
+}
+precondition(muteCheck.update(sample(1,1,energy:1),now:16) == .flowing)
+var noFrames = sample(0,0)
+noFrames.videoPackets = 0
+precondition(muteCheck.update(noFrames,now:17,voiceMuted:true) == .noVideo)
+print("PASS: intentional mute skips audio restart, preserves video watchdog and recovers on speech")
 var meter = VoiceMeter()
 let zero = [0,0,0,0,0]
 precondition(meter.sample(0) == zero)

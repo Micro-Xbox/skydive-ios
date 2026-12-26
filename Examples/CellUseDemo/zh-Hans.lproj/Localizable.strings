@@ -156,3 +156,8 @@
 "Preview unavailable" = "回看画面不可用";
 "Earlier shared frame. The pointer shows the requested target or delivered touch." = "这是操作时的共享画面。箭头标记指向目标或已送达的触控位置。";
 "Clear preview" = "清除回看画面";
+"Voice muted" = "语音已静音";
+"Screen sharing continues. The microphone stays active locally." = "屏幕仍在共享。麦克风仍由本机占用，语音不再发送。";
+"Unmute voice" = "恢复发送语音";
+"Mute voice" = "静音并继续共享屏幕";
+"You" = "你";

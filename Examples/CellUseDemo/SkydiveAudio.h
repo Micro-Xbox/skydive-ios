@@ -8,6 +8,7 @@
 @property(nonatomic,readonly) uint64_t waveformSnapshot;
 @property(nonatomic,readonly) uint64_t playbackSnapshot;
 @property(nonatomic) BOOL captioning;
+@property(nonatomic) BOOL voiceMuted;
 - (NSUInteger)readCaptionSamples:(int16_t * _Nonnull)outSamples capacity:(NSUInteger)capacity
     NS_SWIFT_NAME(readCaptionSamples(_:capacity:));
 @property(nonatomic,readonly) NSUInteger inputFrames;

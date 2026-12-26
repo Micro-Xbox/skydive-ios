@@ -50,9 +50,20 @@ struct AudioHealth {
         lastPackets = now
     }
 
-    mutating func update(_ current: MediaCounters, now: Double) -> Action {
+    mutating func update(_ current: MediaCounters, now: Double, voiceMuted: Bool = false) -> Action {
         defer { previous = current }
         if current.reportsVideo && current.videoPackets == 0 && now-videoStart >= 6 { return .noVideo }
+        if voiceMuted {
+            // Intentional silence and DTX must not trigger a route restart.
+            // Keep the video watchdog and give audio a fresh grace period.
+            since = now
+            lastPackets = now
+            lastSamples = now
+            started = false
+            recovered = false
+            signalSeen = false
+            return .pending
+        }
         guard let previous else { return .pending }
         if let energy = current.energy, let prior = previous.energy, energy > prior { signalSeen = true }
         if current.audioPackets > previous.audioPackets { lastPackets = now }
