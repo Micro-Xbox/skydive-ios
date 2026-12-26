@@ -1,7 +1,8 @@
 name: iPad module checks
 on:
   push:
-    branches: [ci/ipad-validation-80]
+    branches: [ci/ipad-validation-80, ci/ipad-native-80]
+    paths-ignore: [".github/workflows/arm64.yml", "Scripts/verify-ipa.py", "Docs/**"]
 permissions:
   contents: read
 jobs:
@@ -33,7 +34,7 @@ jobs:
       - name: Real loopback draft and approval test
         if: always()
         run: bash Scripts/test-keyboard-ipc.sh
-      - name: Type-check the AVKit video monitor and CoreText compositor
+      - name: Type-check on-demand action review and CoreText compositor
         if: always()
         run: |
           opts=(-target arm64-apple-ios26.0 -swift-version 6)
@@ -60,7 +61,7 @@ jobs:
           bash Scripts/test-monitor.sh
           bash Scripts/test-audio.sh
           bash Scripts/test-diagnostics.sh
-      - name: Check actual PiP buffer layout and pointer pixels on macOS
+      - name: Check action review buffer layout and pointer pixels on macOS
         if: always()
         run: bash Scripts/test-monitor-renderer.sh
       - name: Exercise reconnect with test providers
