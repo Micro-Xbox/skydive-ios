@@ -146,3 +146,13 @@
 "Estimated usage" = "账户用量变化（估算）";
 "No comparable usage readings yet." = "暂无可对比的用量数据。";
 "Video CPU or bandwidth limits" = "视频编码受 CPU 或带宽限制的次数";
+
+"Hide pointer in action review" = "隐藏操作回看中的指针";
+"Hide tap feedback in action review" = "隐藏操作回看中的点击反馈";
+"Mute first sharing banner" = "关闭首次切出时的控制横幅";
+"Review last action" = "允许回看最近一次操作";
+"Only for this session. Keep the last action frame in memory for 15 seconds. Pause to view it in Skydive." = "仅本次会话生效。最近一次操作的画面在内存中保留 15 秒。返回 Skydive 暂停后可查看。";
+"Pause and review" = "暂停共享并回看";
+"Preview unavailable" = "回看画面不可用";
+"Earlier shared frame. The pointer shows the requested target or delivered touch." = "这是操作时的共享画面。箭头标记指向目标或已送达的触控位置。";
+"Clear preview" = "清除回看画面";

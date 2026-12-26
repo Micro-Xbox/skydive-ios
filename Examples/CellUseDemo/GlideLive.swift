@@ -204,10 +204,10 @@ private final class Events: NSObject, RTCDataChannelDelegate {
             })
     }
 
-    func monitorFrame() -> MonitorFrame? {
-        guard streaming, !keyboard.pending, let model = frameModel, model.backgrounded == leftApp,
-              let frame = model.latestFrame, valid(frame), frame.metadata.receivedAt > shareAfter,
-              model.session?.id == device?.id, model.inputReady else { return nil }
+    private func recordPreview() {
+        guard monitor.enabled, leftApp, streaming, !keyboard.pending, !checking,
+              let source = monitor.source, frameTime > shareAfter, let model = frameModel,
+              model.backgrounded, model.session?.id == device?.id, model.inputReady else { return }
         let time = ProcessInfo.processInfo.systemUptime
         let prefs = UserDefaults.standard
         let hidden = prefs.bool(forKey:"replies.private")
@@ -225,10 +225,10 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         let fallback = working ? "正在核对新画面" : "正在共享屏幕和麦克风"
         let message = assistantCaption.isEmpty ? note?.text : assistantCaption
         let reply = hidden && message != nil ? "已隐藏预览" : (message ?? fallback)
-        return MonitorFrame(image:frame.image,trace:path,state:state,
+        monitor.record(MonitorFrame(image:source,trace:path,state:state,
             speech:hidden || userCaption.isEmpty ? "" : "你 · " + userCaption,
             reply:reply,level:level,working:working,time:time,
-            streamingReply:!assistantCaption.isEmpty,showRing:!prefs.bool(forKey:"pad.hideTapRing"))
+            streamingReply:!assistantCaption.isEmpty,showRing:!prefs.bool(forKey:"pad.hideTapRing")))
     }
     private func clearPreview() {
         trace = ControlTrace()
@@ -237,6 +237,11 @@ private final class Events: NSObject, RTCDataChannelDelegate {
     private func delivered(_ event: PhoneInputEvent) {
         guard streaming else { return }
         trace.delivered(event,at:ProcessInfo.processInfo.systemUptime)
+        guard monitor.enabled else { return }
+        switch event {
+        case .tap, .touch: recordPreview()
+        case .character, .releaseAll: monitor.discard()
+        }
     }
     private(set) var inputs = 0
     @ObservationIgnored private let activity = SessionActivity()
@@ -524,7 +529,11 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         guard active, leftApp != value else { return }
         cancelContact()
         leftApp = value
-        clearPreview()
+        if value { clearPreview() }
+        else {
+            trace = ControlTrace()
+            monitor.returned()
+        }
         keyboard.cancel()
         activity.setBackgrounded(value)
         guard connected else {
@@ -822,6 +831,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     let rtc = RTCVideoFrame(buffer:RTCCVPixelBuffer(pixelBuffer:pixel),rotation:._0,
                         timeStampNs:Int64(ProcessInfo.processInfo.systemUptime*1e9))
                     source.capturer(capturer,didCapture:rtc)
+                    if leftApp { monitor.published(f.image) }
                     if let lift = feedback.pending {
                         if feedback.tap { diagnostics.tapFrame(delay:Date().timeIntervalSince(lift)) }
                         else { diagnostics.navigationFrame(delay:Date().timeIntervalSince(lift)) }
@@ -1212,6 +1222,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                           body["x"] != nil || body["y"] != nil, let x = cursor.x, let y = cursor.y {
                     trace.point(at:CGPoint(x:x/Double(cursor.width),y:y/Double(cursor.height)),
                                 time:ProcessInfo.processInfo.systemUptime)
+                    recordPreview()
                 }
                 try Task.checkCancellation()
                 let outcome: GlideReport.Result = unconfirmed ? .deliveryFailed : (inputs > before ? .accepted : .processed)

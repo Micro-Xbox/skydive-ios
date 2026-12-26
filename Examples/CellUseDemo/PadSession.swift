@@ -51,9 +51,9 @@ struct PadPreferences: View {
                     Text("Light").tag("light")
                     Text("Dark").tag("dark")
                 }
-                Toggle("关闭首次切出时的控制横幅",isOn:$quietBanner)
-                Toggle("隐藏画中画中的操作指针",isOn:$hidePointer)
-                if !hidePointer { Toggle("隐藏画中画中的点击反馈",isOn:$hideTapRing) }
+                Toggle("Mute first sharing banner",isOn:$quietBanner)
+                Toggle("Hide pointer in action review",isOn:$hidePointer)
+                if !hidePointer { Toggle("Hide tap feedback in action review",isOn:$hideTapRing) }
                 Toggle("Blue text",isOn:$blue)
                 Toggle("Solid background",isOn:$solid)
                 Stepper("Aa · \(Int(size)) pt",value:$size,in:14...30)
@@ -109,6 +109,8 @@ struct PadSession: View {
     let openReply: () -> Void
     let openSettings: () -> Void
     let start: (String) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var review: MonitorFrame?
     @State private var expanded = false
     @State private var draft = ""
     @State private var confirm = false
@@ -211,16 +213,27 @@ struct PadSession: View {
                         }.keyboardShortcut("p",modifiers:[.command,.shift])
                         .frame(minHeight:44)
                     }
-                    if live.streaming {
-                        MonitorButton(monitor:live.monitor,read:{ [weak live] in live?.monitorFrame() })
-                            .frame(width:220,height:44)
-                        if !live.monitor.problem.isEmpty {
-                            Text(verbatim:live.monitor.problem).font(.footnote).foregroundStyle(.orange)
-                        }
-                        Text("画中画会显示共享画面和字幕。若遮挡目标，请拖动移开。关闭画中画不会结束共享。")
-                            .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    if live.paused, scenePhase == .active, let frame = review {
+                        ActionReview(frame:frame) { review = nil }
                     }
                     if expanded {
+                        if live.streaming {
+                            Toggle("Review last action",isOn:Binding(get:{ live.monitor.enabled },
+                                set:{ live.monitor.setEnabled($0) }))
+                            Text("Only for this session. Keep the last action frame in memory for 15 seconds. Pause to view it in Skydive.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if live.monitor.snapshot != nil {
+                                Button("Pause and review") {
+                                    guard let frame = live.monitor.snapshot,
+                                          (0...15).contains(ProcessInfo.processInfo.systemUptime-frame.time) else {
+                                        live.monitor.discard()
+                                        return
+                                    }
+                                    live.pause()
+                                    review = frame
+                                }.buttonStyle(.bordered)
+                            }
+                        }
                         statusDetails
                         Text("Sharing stops when paused or ended.").font(.footnote)
                     }
@@ -244,6 +257,8 @@ struct PadSession: View {
         } message: {
             Text("Your request, screen and microphone will be shared with OpenAI until paused or stopped.")
         }
-        .onChange(of:live.active) { _,_ in expanded = false; draft = "" }
+        .onChange(of:live.active) { _,_ in expanded = false; draft = ""; review = nil }
+        .onChange(of:live.paused) { _,value in if !value { review = nil } }
+        .onChange(of:scenePhase) { _,value in if value != .active { review = nil } }
     }
 }
