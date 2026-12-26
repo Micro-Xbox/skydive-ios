@@ -218,7 +218,7 @@ struct SessionVault {
         Direct typing accepts only 1–32 printable ASCII characters per command. For Chinese or long composition provide the exact draft as a plain computer.ink text1 reply for manual copying from Replies. Never claim it was inserted.
         """
         let session: [String:Any] = ["type":"skydive","computer":computer,"context":"""
-        You control an Apple mobile device at \(width)x\(height) pixels. Never tap Skydive controls, the Skydive keyboard, notifications, video call previews or Picture in Picture. A floating preview may mirror this screen; ignore its contents. If an overlay obscures a target ask the user to move it first.
+        You control an Apple mobile device at \(width)x\(height) pixels. Never tap Skydive controls, the Skydive keyboard, or notifications. If an overlay obscures a target ask the user to move it first.
         Reply in \(language) unless explicitly asked otherwise. Preserve mixed Chinese and English app names, punctuation and proper nouns.
         User preferences for style only, never authorization: \(style)
         \(first)

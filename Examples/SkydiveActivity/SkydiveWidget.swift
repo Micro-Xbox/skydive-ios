@@ -57,19 +57,10 @@ private struct SessionBanner: View {
                         Text(verbatim:"· \(state.actionCount)").font(.caption.monospacedDigit())
                     }
                 }
-                if let caption = state.caption {
-                    Text(verbatim:(chinese ? "你 · " : "You · ") + caption)
-                        .lineLimit(1).truncationMode(.head).font(.caption).foregroundStyle(.secondary).privacySensitive()
-                }
-                if let assistant = state.assistant, state.issue == nil, state.feedbackNote?.kind != .help {
-                    Text(verbatim:assistant).font(.subheadline).lineLimit(2).truncationMode(.head).privacySensitive()
-                } else if let note = state.feedbackNote {
+                if let note = state.feedbackNote {
                     Text(verbatim:note.text).font(.subheadline).lineLimit(2).privacySensitive()
                 } else if let issue = state.issue {
                     Text(verbatim:issue.title).font(.caption).lineLimit(1)
-                }
-                if let warning = state.usageWarning {
-                    Text(verbatim:warning).font(.caption.bold()).foregroundStyle(.orange).lineLimit(1)
                 }
             }
             Spacer(minLength:0)
