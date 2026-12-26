@@ -567,6 +567,13 @@ private struct RunDetails: View {
 
                     if let perf = run.performance {
                         Section {
+                            if let width = perf.streamWidth, let height = perf.streamHeight {
+                                LabeledContent("Stream size", value:"\(width) × \(height)")
+                            }
+                            if let count = perf.hidCount, count > 0 {
+                                LabeledContent("HID mean / peak",value:String(format:"%.1f / %.1f ms",
+                                    Double(perf.hidTotalUs ?? 0)/Double(count)/1000,Double(perf.hidPeakUs ?? 0)/1000))
+                            }
                             if let span = perf.inputSpanMs {
                                 LabeledContent("First to last input",value:String(format:"%.2f s",Double(span)/1000))
                             }

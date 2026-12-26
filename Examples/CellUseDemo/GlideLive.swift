@@ -463,10 +463,13 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         tapBounds = PadScreen.tapBounds()
         inputOrientation = orientation
         originalSize = CGSize(width:frame.image.width,height:frame.image.height)
-        cursor = GlideCursor(width:720,height:2*Int((360*originalSize.height/originalSize.width).rounded()))
+        let viewport = StreamViewport(pixels:originalSize, tablet:UIDevice.current.userInterfaceIdiom == .pad,
+                                      compact:UserDefaults.standard.bool(forKey:"pad.compactStream"))
+        cursor = GlideCursor(width:viewport.width,height:viewport.height)
         let id = generation
         feedback = NavigationFeedback()
         diagnostics.start(at:origin,tappedAt:tappedAt)
+        diagnostics.viewport(viewport.width,viewport.height)
         usageAccount = account
         diagnostics.measureStart(meter)
         failure = .connectionFailed
@@ -847,19 +850,21 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     issue = .oldView
                     throw GlideError("Waiting for a command based on the new screen.")
                 }
+                let timing = PadTiming(UserDefaults.standard.string(forKey:"pad.pace"))
                 // Pace separate commands only. Never stretch a held contact or shorten frame checks.
                 if !touching, ["computer.click","computer.scroll","computer.text","computer.press"].contains(kind) {
-                    let gap = GlideCursor.minimumGap(UserDefaults.standard.string(forKey:"pad.pace"))
+                    let gap = GlideCursor.minimumGap(timing.mode)
                     let remaining = gap - Date().timeIntervalSince(lastAction)
                     if remaining > 0 { try await Task.sleep(for:.seconds(min(gap,remaining))) }
                 }
                 // The server can batch a tap and subsequent typing. Give the next
                 // frame time to arrive instead of rejecting all but the first input.
+                let waitingForFrame = ProcessInfo.processInfo.systemUptime
                 let until = ContinuousClock.now.advanced(by:.milliseconds(1200))
                 try await frameGate.wait(until:until) {
                     frameTime <= max(lastAction,shareAfter) && transition == current
                 }
-                diagnostics.frameWait(since:began)
+                diagnostics.frameWait(since:waitingForFrame)
                 issue = transition != current ? .screenChanged : (!model.inputReady ? .inputUnavailable : .frameTimeout)
                 guard transition == current, streaming, leftApp == model.backgrounded,
                       frameTime > max(lastAction,shareAfter) else { throw GlideError("Screen changed.") }
@@ -892,16 +897,17 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     }
                     touching = true
                     resetTouchTimeout()
-                    let motionStart = ContinuousClock.now
+                    var motionStart = ContinuousClock.now
                     for (i,event) in events.enumerated() {
                         // Schedule against the start of this segment so transport
                         // delays do not compound with an extra delay at every point.
                         if i > 0 {
-                            try await Task.sleep(until:motionStart.advanced(by:.milliseconds(i*22)),clock:.continuous)
+                            try await Task.sleep(until:motionStart.advanced(by:.milliseconds(timing.dragStepMS)),clock:.continuous)
                         }
                         try Task.checkCancellation()
                         guard transition == current, streaming, leftApp, model.backgrounded, model.inputReady,
                               model.session?.id == device.id, model.latestFrame.map(valid) == true else { throw GlideError("Touch interrupted.") }
+                        motionStart = .now
                         try await device.command(PadScreen.command(event,size:originalSize,orientation:inputOrientation))
                     }
                     try Task.checkCancellation()
@@ -997,14 +1003,22 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                     // Never send the model a partial scroll as the next actionable view.
                     scrollInFlight = kind == "computer.scroll"
                     defer { scrollInFlight = false }
-                    let pace = navigated ? 1.0 : 0.65
+                    let typing: Bool
+                    if case .typeText = action { typing = true } else { typing = false }
+                    var transport = 0.0
                     try await PhoneInputDelivery.deliver(action,settleVertical:kind != "computer.hotkey",contextIsValid:{
                         self.transition == current && self.streaming && self.leftApp && model.backgrounded && model.inputReady &&
                         model.session?.id == device.id && Date().timeIntervalSince(self.frameTime) < 1.5 &&
                         model.latestFrame.map(self.valid) == true
                     },send:{ event in
+                        let sent = ProcessInfo.processInfo.systemUptime
                         try await device.command(PadScreen.command(event,size:size,orientation:self.inputOrientation))
-                    },sleep:{ delay in try await Task.sleep(for:.seconds(delay * pace)) })
+                        transport = ProcessInfo.processInfo.systemUptime - sent
+                        self.diagnostics.hid(seconds:transport)
+                    },sleep:{ delay in
+                        let remaining = timing.wait(requested:delay,typing:typing,transport:transport)
+                        if remaining > 0 { try await Task.sleep(for:.seconds(remaining)) }
+                    })
                     try Task.checkCancellation()
                     inputs += 1; lastAction = Date()
                 }

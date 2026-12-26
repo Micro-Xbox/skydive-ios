@@ -3,7 +3,9 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-swiftc -swift-version 6 -emit-module -emit-library -module-name CellUse Sources/CellUse/*.swift -o "$tmp/libCellUse.dylib" -emit-module-path "$tmp/CellUse.swiftmodule"
+suffix=dylib
+if [[ $(uname -s) == Linux ]]; then suffix=so; fi
+swiftc -swift-version 6 -emit-module -emit-library -module-name CellUse Sources/CellUse/*.swift -o "$tmp/libCellUse.$suffix" -emit-module-path "$tmp/CellUse.swiftmodule"
 cat > "$tmp/main.swift" <<'SWIFT'
 import Foundation
 import CellUse
@@ -34,6 +36,7 @@ do {
     _ = try tablet.decode(["type":"computer.click","x":360.0,"y":29.0])
     fatalError("Unsafe edge tap")
 } catch GlideInputError.edgeTap {}
+precondition(tablet.y == 30 && tablet.x == 360)
 try check(#"{"type":"computer.move","x":{"absolute":340},"y":750}"#,nil)
 try check(#"{"type":"computer.click","x":{"relative":20}}"#,.tap(x:0.5,y:0.5))
 try check(#"{"type":"computer.text","text":"hello"}"#,.typeText("hello"))
@@ -329,5 +332,12 @@ precondition(dispatch.canPublishWaveform(now:15.0,feedback:nil,sharingActive:tru
 dispatch.finishLoop(generation:wavePlan.generation) // Stale generation is ignored.
 print("Island routing, privacy, repeated answers, async storage, fast-path dispatch and priority scheduling passed")
 SWIFT
-swiftc -swift-version 6 -I "$tmp" -L "$tmp" -lCellUse -Xlinker -rpath -Xlinker "$tmp" Examples/SharedBrand/SessionNote.swift Examples/CellUseDemo/{GlideAccount,AccountUsage,GlideCommands,BrowserLogin,ReplyPipeline}.swift "$tmp/main.swift" -o "$tmp/check"
+if [[ $suffix == so ]]; then
+    # Keep Security.framework and browser sign-in out of the portable command tests.
+    sed -n '/^struct GlideError: /,/^}/p' Examples/CellUseDemo/GlideAccount.swift >> "$tmp/main.swift"
+    account=()
+else
+    account=(Examples/CellUseDemo/{GlideAccount,BrowserLogin}.swift)
+fi
+swiftc -swift-version 6 -I "$tmp" -L "$tmp" -lCellUse -Xlinker -rpath -Xlinker "$tmp" Examples/SharedBrand/SessionNote.swift "${account[@]}" Examples/CellUseDemo/{AccountUsage,GlideCommands,ReplyPipeline}.swift "$tmp/main.swift" -o "$tmp/check"
 "$tmp/check" "$tmp/reply-store"

@@ -70,6 +70,11 @@ struct GlideReport: Codable, Sendable {
     var build: String?
     var usageChange: [AccountUsage.Change]?
     struct Performance: Codable {
+        var streamWidth: Int?
+        var streamHeight: Int?
+        var hidCount: Int?
+        var hidTotalUs: Int?
+        var hidPeakUs: Int?
         var rendered = 0, skipped = 0, renderMs = 0
         var batches = 0, frameWaitMs = 0, commandMs = 0, sleepMs = 0
         var inputFrames: Int?
@@ -227,6 +232,18 @@ struct GlideReport: Codable, Sendable {
         stalled = false
         lastWrite = ProcessInfo.processInfo.systemUptime
         persistSync(report)
+    }
+    func viewport(_ width: Int, _ height: Int) {
+        report.performance?.streamWidth = width
+        report.performance?.streamHeight = height
+    }
+    func hid(seconds: Double) {
+        guard var value = report.performance else { return }
+        let us = Int(max(0,seconds) * 1_000_000)
+        value.hidCount = (value.hidCount ?? 0) + 1
+        value.hidTotalUs = (value.hidTotalUs ?? 0) + us
+        value.hidPeakUs = max(value.hidPeakUs ?? 0,us)
+        report.performance = value
     }
     func connected() { report.connectionMs = elapsed }
     func firstSound() {

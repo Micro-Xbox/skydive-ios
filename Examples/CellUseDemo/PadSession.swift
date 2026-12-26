@@ -4,6 +4,7 @@ struct PadPreferences: View {
     @AppStorage("pad.language") var language = ""
     @AppStorage("pad.reply") var reply = ""
     @AppStorage("pad.style") var style = ""
+    @AppStorage("pad.compactStream") var compactStream = false
     @AppStorage("pad.pace") var pace = "balanced"
     @AppStorage("pad.size") var size = 17.0
     @AppStorage("pad.theme") var theme = ""
@@ -37,6 +38,7 @@ struct PadPreferences: View {
                     Text("Balanced").tag("balanced")
                     Text("Fast").tag("fast")
                 }.pickerStyle(.segmented)
+                Toggle("Use compact landscape video",isOn:$compactStream)
                 Text("Model and inference speed unavailable. Screen checks remain enabled.").font(.footnote)
             }
             Section("Captions") {
@@ -51,7 +53,7 @@ struct PadPreferences: View {
             }
             Button("Restore defaults") {
                 language = ""; reply = ""; style = ""; pace = "balanced"
-                size = 17; theme = ""; blue = false; solid = false
+                size = 17; theme = ""; blue = false; solid = false; compactStream = false
             }
         }.navigationTitle("Interaction")
     }

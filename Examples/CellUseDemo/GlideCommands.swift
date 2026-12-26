@@ -8,7 +8,7 @@ struct GlideCursor {
         switch setting {
         case "slow": 0.42
         case "fast": 0
-        default: 0.12
+        default: 0.06
         }
     }
     var tapBounds = 0.055...0.95
@@ -110,11 +110,15 @@ struct GlideCursor {
         case "computer.move","computer.click":
             let a = try axis(command["x"],x,width)
             let b = try axis(command["y"],y,height)
-            x = a; y = b
-            if command["type"] as? String == "computer.move" { return nil }
+            if command["type"] as? String == "computer.move" {
+                x = a; y = b
+                return nil
+            }
             guard let a, let b, (command["button"] as? String ?? "left") == "left",
                   ((command["count"] ?? command["clicks"]) as? Int ?? 1) == 1 else { throw invalid }
             guard tapBounds.contains(b/Double(height)) else { throw GlideInputError.edgeTap }
+            // A rejected click must not poison the relative pointer.
+            x = a; y = b
             return .tap(x:a/Double(width),y:b/Double(height))
         case "computer.drag","computer.hold":
             let button = (command["button"] ?? command["key"]) as? String

@@ -126,3 +126,6 @@
 "Skydive couldn’t start its local VPN. Check for another active VPN and try again." = "本地 VPN 启动失败，请检查其他 VPN 是否占用连接后重试。";
 "Keep the screen orientation steady and tap Start again." = "请保持屏幕方向不变，再次点击开始。";
 "Unlock this iPhone and try again." = "请解锁设备后重试。";
+"Stream size" = "传输画面尺寸";
+"HID mean / peak" = "按键与触控发送平均耗时 / 峰值";
+"Use compact landscape video" = "横屏使用省流量画质（宽 720 像素）";
