@@ -32,6 +32,20 @@ import Foundation
         }
         return c.makeImage()!
     }
+    static func compareFrames(_ renderer: SkydiveRenderer, _ t: Date) async {
+        let first = await renderer.prepare(picture(false),time:t,compareWith:nil)
+        precondition(first?.duplicate == false)
+        let repeatFrame = await renderer.prepare(picture(false),time:t+0.1,compareWith:t)
+        precondition(repeatFrame?.duplicate == true)
+        let status = await renderer.prepare(picture(false,status:true),time:t+0.15,compareWith:t)
+        precondition(status?.duplicate == true)
+        let changed = await renderer.prepare(picture(true),time:t+0.2,compareWith:t)
+        precondition(changed?.duplicate == false)
+        let forced = await renderer.prepare(picture(true),time:t+0.3,compareWith:nil)
+        precondition(forced?.duplicate == false)
+        let stale = await renderer.prepare(picture(true),time:t+0.4,compareWith:t)
+        precondition(stale?.duplicate == false)
+    }
     static func main() async {
         let renderer = SkydiveRenderer(width:64,height:128)
         let t = Date()
@@ -48,18 +62,9 @@ import Foundation
         precondition(pacing.shouldRender(t+0.80,urgent:true,limited:true))
         precondition(pacing.shouldRender(t+1.05,urgent:false,limited:true))
         print("PASS: constrained pacing preserves urgent capture priority")
-        let first = await renderer.prepare(picture(false),time:t,compareWith:nil)
-        precondition(first?.duplicate == false)
-        let repeatFrame = await renderer.prepare(picture(false),time:t+0.1,compareWith:t)
-        precondition(repeatFrame?.duplicate == true)
-        let status = await renderer.prepare(picture(false,status:true),time:t+0.15,compareWith:t)
-        precondition(status?.duplicate == true)
-        let changed = await renderer.prepare(picture(true),time:t+0.2,compareWith:t)
-        precondition(changed?.duplicate == false)
-        let forced = await renderer.prepare(picture(true),time:t+0.3,compareWith:nil)
-        precondition(forced?.duplicate == false)
-        let stale = await renderer.prepare(picture(true),time:t+0.4,compareWith:t)
-        precondition(stale?.duplicate == false)
+        // A consumer must release its frames before starting the next
+        // scenario. The production pool deliberately has an eight-buffer cap.
+        await compareFrames(renderer,t)
         let lift = t+1
         for (delay,row,expected) in [(0.4,30,true),(0.45,30,true),(0.7,50,true),(1.0,50,false),(2.1,60,false)] {
             let frame = await renderer.prepare(picture(false,row:row),time:lift+delay,compareWith:nil,scrollEnded:lift)
@@ -79,7 +84,7 @@ import Foundation
         let unchanged = await renderer.prepare(picture(false,green:true),time:tick+0.4,compareWith:nil,tapTarget:point,reference:tick+0.2)
         precondition(unchanged?.switchChanged == false)
         let shifted = await renderer.prepare(picture(false,row:20),time:tick+0.6,compareWith:nil,tapTarget:point,reference:tick+0.4)
-        precondition(shifted?.switchChanged == false)
+        precondition(shifted?.switchChanged == false, shifted == nil ? "buffer unavailable" : "scroll mistaken for switch")
         let unrelated = await renderer.prepare(picture(false,row:20,green:true),time:tick+0.8,compareWith:nil,tapTarget:CGPoint(x:0.88,y:0.3),reference:tick+0.6)
         precondition(unrelated?.switchChanged == false)
         print("Local switch change, unchanged view, scroll and unrelated switch passed")

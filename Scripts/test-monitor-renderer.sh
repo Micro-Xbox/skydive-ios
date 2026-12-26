@@ -14,9 +14,9 @@ import CellUse
     static func picture() -> CGImage {
         let ctx = CGContext(data:nil,width:120,height:80,bitsPerComponent:8,bytesPerRow:480,
             space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
-        ctx.setFillColor(CGColor(red:0,green:1,blue:0,alpha:1))
+        ctx.setFillColor(red:0,green:1,blue:0,alpha:1)
         ctx.fill(CGRect(x:0,y:0,width:120,height:80))
-        ctx.setFillColor(CGColor(red:1,green:0,blue:0,alpha:1))
+        ctx.setFillColor(red:1,green:0,blue:0,alpha:1)
         ctx.fill(CGRect(x:0,y:40,width:120,height:40))
         return ctx.makeImage()!
     }
@@ -45,9 +45,11 @@ import CellUse
         let x = Int(target.x), y = Int(size.height-target.y)
         let above = read(image,x:x-80,y:y)
         let below = read(image,x:x-80,y:Int(size.height)-y)
-        precondition(above.r > 230 && above.g < 20 && below.g > 230 && below.r < 20)
+        // Test orientation, independently of the display profile used by Quartz.
+        precondition(Int(above.r)-Int(above.g) > 160 && Int(below.g)-Int(below.r) > 160,
+                     "Expected red above green at x=\(x-80), y=\(y). Read \(above), \(below)")
         let arrow = read(image,x:x+9,y:y+14)
-        precondition(arrow.r < 65 && arrow.g < 65 && arrow.b < 65)
+        precondition(arrow.r < 65 && arrow.g < 65 && arrow.b < 65, "Arrow interior was \(arrow)")
         var glyphs = 0
         for row in stride(from:220,to:430,by:4) {
             for col in stride(from:540,to:808,by:4) {

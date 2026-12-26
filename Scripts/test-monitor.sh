@@ -6,6 +6,9 @@ trap 'rm -rf "$tmp"' EXIT
 swiftc -swift-version 6 -emit-module -module-name CellUse Sources/CellUse/*.swift -emit-module-path "$tmp/CellUse.swiftmodule" -emit-library -static -o "$tmp/libCellUse.a"
 cat > "$tmp/main.swift" <<'SWIFT'
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import CellUse
 for (width,height) in [(2752,2064),(2064,2752),(1668,2420),(2420,1668),(1024,768),(720,1560)] {
     let source = CGSize(width:Double(width),height:Double(height))
