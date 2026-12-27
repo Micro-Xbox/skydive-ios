@@ -2,7 +2,6 @@ name: SideStore keyboard name fix
 on:
   push:
     branches: [ci/ipad-sidestore-80]
-    paths: ['Scripts/sidestore-name.py', '.github/workflows/sidestore-80.yml']
 permissions:
   contents: read
   actions: read
