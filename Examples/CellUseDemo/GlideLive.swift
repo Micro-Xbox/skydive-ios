@@ -1269,7 +1269,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
                 if launch == nil && streaming && arrival >= acceptingNotesSince && !checking {
                     switch issue {
                     case .edgeTap: display(SessionNote(.help,"Tap too close to the screen edge. Try the center of the field."))
-                    case .unsupportedText: display(SessionNote(.help,"未写入。请在设置里配对 Skydive 拼音，或请求一份可复制的草稿。"))
+                    case .unsupportedText: display(SessionNote(.help,"未写入。请在设置里配对 Pinyin（Skydive 拼音），或请求一份可复制的草稿。"))
                     case .unsupported, .invalidAction: display(SessionNote(.help,"I can’t perform that action on this iPhone."))
                     case .deliveryFailed, .inputUnavailable: display(SessionNote(.help,"I couldn’t control this screen. Try again."))
                     case .frameTimeout: display(SessionNote(.help,"I couldn’t see an updated screen."))
@@ -1340,7 +1340,7 @@ private final class Events: NSObject, RTCDataChannelDelegate {
         keyboardCommand = id
         clearPreview()
         frameTime = .distantPast
-        display(SessionNote(.help,"请在目标输入框切换到 Skydive 拼音，点「接收 AI」并核对。45 秒内有效。"),keyboardPrompt:true)
+        display(SessionNote(.help,"请在目标输入框切换到 Pinyin（Skydive 拼音），点「接收 AI」并核对。45 秒内有效。"),keyboardPrompt:true)
         return true
     }
 }
