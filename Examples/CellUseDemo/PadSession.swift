@@ -67,41 +67,6 @@ struct PadPreferences: View {
     }
 }
 
-private struct AudioBloom: View {
-    let live: GlideLive
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(\.scenePhase) private var phase
-    @State private var level: CGFloat = 0
-    var body: some View {
-        let follows = live.streaming && phase == .active && !reduce
-        let working = follows && live.note?.kind == .progress && live.issue == nil
-        SkydiveBloom(size:42,listening:live.streaming,visible:follows)
-            .scaleEffect(x:1 + level * 0.09,y:1 + level * 0.18)
-            .shadow(color:working ? Color.indigo.opacity(0.4) : .clear,radius:9)
-            .animation(reduce ? nil : .easeInOut(duration:0.35),value:working)
-            .saturation(live.paused ? 0.25 : 1)
-            .overlay(alignment:.bottomTrailing) {
-                if live.issue != nil { Image(systemName:"exclamationmark.circle.fill").foregroundStyle(.orange) }
-                else if live.paused { Image(systemName:"pause.circle.fill") }
-            }
-            .task(id:follows) {
-                level = 0
-                guard follows else { return }
-                var meter = VoiceMeter()
-                var outputMeter = VoiceMeter()
-                while !Task.isCancelled {
-                    let voice = meter.sample(live.microphoneSnapshot).max() ?? 0
-                    let playback = outputMeter.sample(live.speakerSnapshot).max() ?? 0
-                    let next = CGFloat(max(voice,playback)) / 8
-                    if next != level {
-                        withAnimation(.easeOut(duration:next > level ? 0.10 : 0.24)) { level = next }
-                    }
-                    do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
-                }
-            }
-    }
-}
-
 struct PadSession: View {
     let live: GlideLive
     let title: String
@@ -190,9 +155,6 @@ struct PadSession: View {
     var body: some View {
         ScrollView {
             VStack(spacing:8) {
-                Button { expanded.toggle() } label: {
-                    AudioBloom(live:live).frame(width:60,height:56).contentShape(Rectangle())
-                }.accessibilityLabel("Skydive").accessibilityHint("Show or hide session controls")
                 if live.active {
                     if !live.userCaption.isEmpty {
                         HStack(alignment:.firstTextBaseline,spacing:6) {
@@ -221,6 +183,13 @@ struct PadSession: View {
                     if live.paused, scenePhase == .active, let frame = review {
                         ActionReview(frame:frame) { review = nil }
                     }
+                    Button {
+                        expanded.toggle()
+                    } label: {
+                        Label(LocalizedStringKey(expanded ? "Hide controls" : "Session controls"),
+                              systemImage:expanded ? "chevron.up" : "chevron.down")
+                            .font(.subheadline.weight(.medium)).frame(minHeight:44)
+                    }.foregroundStyle(.tint)
                     if expanded {
                         if live.streaming {
                             Button {
@@ -247,20 +216,32 @@ struct PadSession: View {
                         statusDetails
                         Text("Sharing stops when paused or ended.").font(.footnote)
                     }
-                } else if expanded {
-                    Button("Start session") { start("") }.buttonStyle(.borderedProminent)
-                    TextField("Initial text request",text:$draft,axis:.vertical)
-                        .lineLimit(1...5).textFieldStyle(.roundedBorder).privacySensitive()
-                    Button("Start with text") { confirm = true }
-                        .disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || draft.count > 2000)
-                    HStack(spacing:30) {
-                        Button("Replies",action:openReply)
-                        Button("Settings",action:openSettings)
-                    }.padding(.top)
+                } else {
+                    VStack(spacing:18) {
+                        Button { start("") } label: {
+                            Text("Start session").font(.headline)
+                                .frame(maxWidth:.infinity,minHeight:38)
+                        }.buttonStyle(.borderedProminent).controlSize(.large)
+                        Divider()
+                        TextField("Initial text request",text:$draft,axis:.vertical)
+                            .lineLimit(1...5).textFieldStyle(.roundedBorder).privacySensitive()
+                        Button("Start with text") { confirm = true }
+                            .buttonStyle(.bordered).controlSize(.large)
+                            .disabled(draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || draft.count > 2000)
+                        HStack(spacing:30) {
+                            Button("Replies",action:openReply)
+                            Button("Settings",action:openSettings)
+                        }.buttonStyle(.borderless).frame(minHeight:44)
+                    }
+                    .padding(24)
+                    .background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:26))
                 }
             }.buttonStyle(.plain).frame(maxWidth:460).padding()
                 .frame(maxWidth:.infinity)
         }
+        .defaultScrollAnchor(.center,for:.alignment)
+        .scrollBounceBehavior(.basedOnSize)
+        .background { SkydiveBackdrop() }
         .alert("Share screen and microphone?",isPresented:$confirm) {
             Button("Start with text") { start(draft); draft = "" }
             Button("Cancel",role:.cancel) {}

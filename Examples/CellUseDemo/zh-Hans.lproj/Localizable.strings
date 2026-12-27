@@ -165,9 +165,10 @@
 "Screen connected" = "屏幕已连接";
 "Skydive can see this iPhone locally." = "Skydive 已可通过本机连接查看屏幕。";
 "Touch controls ready" = "触控已就绪";
-"After tapping Done, tap the blue Skydive logo at the top to open session controls." = "点“完成”后，轻点屏幕顶部的蓝色 Skydive 标志，即可展开会话控件。";
+"Tap Done to return home. Start a voice session or type a request." = "点“完成”返回首页，即可开始语音会话或输入文字指令。";
 "Return to Skydive during a live session to stop it." = "会话期间可返回 Skydive 停止共享。";
-"Show or hide session controls" = "展开或收起会话控件";
+"Session controls" = "会话选项";
+"Hide controls" = "收起选项";
 "Local network" = "本地网络";
 "Tap Allow so Skydive can find this iPhone." = "请点“允许”，以便 Skydive 发现这台设备。";
 "VPN configuration" = "VPN 配置";

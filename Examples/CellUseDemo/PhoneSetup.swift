@@ -214,7 +214,7 @@ struct PhoneSetup: View {
             VStack(spacing:16) {
                 item("checkmark.circle.fill","Screen connected","Skydive can see this iPhone locally.")
                 if UIDevice.current.userInterfaceIdiom == .pad {
-                    item("hand.tap.fill","Touch controls ready","After tapping Done, tap the blue Skydive logo at the top to open session controls.")
+                    item("hand.tap.fill","Touch controls ready","Tap Done to return home. Start a voice session or type a request.")
                 } else {
                     item("hand.tap.fill","Touch controls ready","Return to Skydive during a live session to stop it.")
                 }

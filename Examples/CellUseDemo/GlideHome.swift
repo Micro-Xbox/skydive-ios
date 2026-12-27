@@ -169,7 +169,10 @@ struct GlideHome: View {
         GeometryReader { geo in
             let compact = geo.size.height < 690 || textSize >= .xxLarge
             let content = VStack(spacing:0) {
-                HStack(spacing:7) { Image("SkydiveMark").resizable().frame(width:23,height:23); Text("Skydive") }.font(.title2.bold()).padding(.top,compact ? 16 : 26)
+                HStack(spacing:7) {
+                    if !isPad { Image("SkydiveMark").resizable().frame(width:23,height:23) }
+                    Text("Skydive")
+                }.font(.title2.bold()).padding(.top,compact ? 16 : 26)
                     .frame(maxWidth:.infinity)
                     .overlay(alignment:.topLeading) {
                         if account.signedIn {
