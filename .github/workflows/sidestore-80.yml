@@ -1,0 +1,29 @@
+name: SideStore keyboard name fix
+on:
+  push:
+    branches: [ci/ipad-sidestore-80]
+    paths: ['Scripts/sidestore-name.py', '.github/workflows/sidestore-80.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51983463519
+          name: Skydive-macos-26-intel
+          path: original
+      - run: |
+          python3 Scripts/sidestore-name.py original/cell-use-demo-unsigned.ipa Skydive-80-SideStore.ipa
+          python3 Scripts/verify-ipa.py Skydive-80-SideStore.ipa --commit 3d9bb5366ced04272aa7860bdf837b1ef66b4d85 --checksum
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skydive-80-SideStore
+          path: Skydive-80-SideStore.ipa*
