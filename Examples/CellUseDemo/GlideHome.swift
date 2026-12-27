@@ -38,7 +38,7 @@ struct GlideHome: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric private var orbSize = 164.0
-    private let ink = Color(red:0.09,green:0.16,blue:0.26)
+    private let ink = Color.primary
     private let blue = Color(red:0.14,green:0.35,blue:0.88)
     private var title: String {
         if reconnect != nil { return "Getting ready…" }
@@ -143,6 +143,9 @@ struct GlideHome: View {
 
     @AppStorage("pad.language") private var language = ""
     @AppStorage("pad.theme") private var theme = ""
+    private var preferredAppearance: ColorScheme? {
+        !isPad || theme == "light" ? .light : theme == "dark" ? .dark : nil
+    }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     @ViewBuilder private var surface: some View {
@@ -224,7 +227,7 @@ struct GlideHome: View {
                     } label: {
                         Label(live.needsUnmute ? "Unmute and resume" : live.paused ? "Resume" : "Pause",systemImage:live.paused ? "play.fill" : "pause.fill")
                             .font(.subheadline.weight(.semibold)).padding(.horizontal,20).frame(minHeight:46)
-                            .background(.white.opacity(0.85),in:Capsule())
+                            .background(Color(uiColor:.secondarySystemGroupedBackground),in:Capsule())
                     }.buttonStyle(.plain).padding(.top,22)
                 }
                 if !live.active && !account.busy && reconnect == nil {
@@ -281,13 +284,13 @@ struct GlideHome: View {
                 content.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
         }
-        .multilineTextAlignment(.center).foregroundStyle(ink).tint(blue)
-        .background(LinearGradient(colors:[Color(red:0.88,green:0.94,blue:1),Color(red:0.98,green:0.99,blue:1)],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
+        .multilineTextAlignment(.center).foregroundStyle(ink).tint(Color.blue)
+        .background { SkydiveBackdrop() }
     }
 
     var body: some View {
         surface
-        .preferredColorScheme(!isPad || theme == "light" ? .light : theme == "dark" ? .dark : nil)
+        .preferredColorScheme(preferredAppearance)
         .sensoryFeedback(.impact(weight:.light,intensity:0.75),trigger:live.connected) { was, now in !was && now }
         .sensoryFeedback(.impact(weight:.medium,intensity:0.85),trigger:live.connected) { was, now in was && !now }
         .onChange(of:live.note) { _, note in if note == nil { showReply = false } }
@@ -309,12 +312,13 @@ struct GlideHome: View {
         }
         .sheet(isPresented:$settings) {
             SkydiveSettings(model:model,account:account,diagnostics:live.diagnostics)
+                .preferredColorScheme(preferredAppearance)
                 .onDisappear { if !account.signedIn { problem = "" } }
         }
         .sheet(isPresented:$setup) {
             NavigationStack {
                 PhoneSetup(model:model)
-            }
+            }.preferredColorScheme(preferredAppearance)
         }
         .onChange(of:account.browserURL) { _, url in
             page = url.map { ApprovalPage(url:$0) }
@@ -444,7 +448,7 @@ private struct SkydiveSettings: View {
                         }
                     }
                     if !screenCheck.isEmpty {
-                        Label(screenCheck,systemImage:"iphone").font(.subheadline)
+                        Label(LocalizedStringKey(screenCheck),systemImage:"iphone").font(.subheadline)
                     }
                 } footer: {
                     Text("Tests screen capture on this iPhone using the local VPN. No ChatGPT session starts.")

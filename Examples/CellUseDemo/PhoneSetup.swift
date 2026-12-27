@@ -5,6 +5,23 @@ import DeviceHubCore
 import NetworkExtension
 import UIKit
 
+/// Use the presenting scene’s appearance, including sheets and increased contrast.
+struct SkydiveBackdrop: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        Color(uiColor:.systemGroupedBackground)
+            .overlay {
+                if contrast != .increased {
+                    LinearGradient(colors:[Color.blue.opacity(0.08),.clear],
+                                   startPoint:.top,endPoint:.bottom)
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+    }
+}
+
 struct PhoneSetup: View {
     @Bindable var model: ProbeModel
     @Environment(\.dismiss) private var dismiss
@@ -62,7 +79,7 @@ struct PhoneSetup: View {
         case .pair, .pairing: "gearshape.fill"
         case .ready: "checkmark"
         case .failed: "arrow.clockwise"
-        default: "iphone"
+        default: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
         }
     }
 
@@ -82,7 +99,7 @@ struct PhoneSetup: View {
                     .shadow(color:.blue.opacity(0.2),radius:14,y:7).accessibilityHidden(true)
                 VStack(spacing:10) {
                     Text(LocalizedStringKey(title)).font(.title.bold()).tracking(-0.6).accessibilityAddTraits(.isHeader)
-                    Text(LocalizedStringKey(detail)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Text(LocalizedStringKey(detail)).foregroundStyle(Color.primary.opacity(0.8)).fixedSize(horizontal:false,vertical:true)
                 }.multilineTextAlignment(.center)
                 if busy && !(stage == .pairing && model.pairingCode != nil) { ProgressView().accessibilityLabel(title) }
                 if stage == .welcome || stage == .failed {
@@ -90,7 +107,7 @@ struct PhoneSetup: View {
                         Toggle("Use built-in VPN", isOn: $embeddedVPN)
                         if !embeddedVPN {
                             Text("Turn on LocalDevVPN and keep it connected. Enter its Device IP, not the Tunnel IP.")
-                                .font(.subheadline).foregroundStyle(.secondary)
+                                .font(.subheadline).foregroundStyle(Color.primary.opacity(0.8))
                             TextField("Device IP", text: $externalPeer)
                                 .textFieldStyle(.roundedBorder).keyboardType(.decimalPad)
                                 .accessibilityLabel("LocalDevVPN Device IP")
@@ -104,7 +121,9 @@ struct PhoneSetup: View {
                 instructions
             }.padding(.horizontal,24).padding(.vertical,20).frame(maxWidth:.infinity)
         }
-        .background(LinearGradient(colors:[Color(red:0.9,green:0.95,blue:1),.white],startPoint:.top,endPoint:.bottom).ignoresSafeArea())
+        .background { SkydiveBackdrop() }
+        .toolbarBackground(Color(uiColor:.systemGroupedBackground),for:.navigationBar)
+        .toolbarBackground(.visible,for:.navigationBar)
         .safeAreaInset(edge:.bottom) {
             if !busy && stage != .choose {
                 VStack(spacing:12) { buttons }.frame(maxWidth:.infinity)
@@ -114,7 +133,7 @@ struct PhoneSetup: View {
         .navigationTitle("Phone setup").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement:.cancellationAction) {
-                Button(busy || stage == .choose ? "Cancel" : "Close") {
+                Button(LocalizedStringKey(busy || stage == .choose ? "Cancel" : "Close")) {
                     if busy || stage == .choose { disconnect() }
                     dismiss()
                 }
@@ -194,7 +213,11 @@ struct PhoneSetup: View {
         case .ready:
             VStack(spacing:16) {
                 item("checkmark.circle.fill","Screen connected","Skydive can see this iPhone locally.")
-                item("hand.tap.fill","Touch controls ready","Return to Skydive during a live session to stop it.")
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    item("hand.tap.fill","Touch controls ready","After tapping Done, tap the blue Skydive logo at the top to open session controls.")
+                } else {
+                    item("hand.tap.fill","Touch controls ready","Return to Skydive during a live session to stop it.")
+                }
             }.card()
         default: EmptyView()
         }
@@ -205,7 +228,7 @@ struct PhoneSetup: View {
             Image(systemName:icon).font(.title3).foregroundStyle(.blue).frame(width:26)
             VStack(alignment:.leading,spacing:4) {
                 Text(LocalizedStringKey(name)).font(.headline)
-                Text(LocalizedStringKey(body)).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text(LocalizedStringKey(body)).font(.subheadline).foregroundStyle(Color.primary.opacity(0.8)).fixedSize(horizontal:false,vertical:true)
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -253,7 +276,8 @@ struct PhoneSetup: View {
                 if !Task.isCancelled {
                     let e = error as NSError
                     let hint = embeddedVPN ? "Check VPN permissions or turn off Use built-in VPN for LocalDevVPN." : "Check LocalDevVPN and its Device IP."
-                    fail("\(hint) (\(e.domain) \(e.code))")
+                    report = "\(e.domain) \(e.code)"
+                    fail(hint)
                 }
                 return
             }
@@ -338,7 +362,7 @@ struct PhoneSetup: View {
 
 private extension View {
     func card() -> some View {
-        padding(20).frame(maxWidth:.infinity).background(.white,in:RoundedRectangle(cornerRadius:24))
+        padding(20).frame(maxWidth:.infinity).background(Color(uiColor:.secondarySystemGroupedBackground),in:RoundedRectangle(cornerRadius:24))
             .shadow(color:.blue.opacity(0.07),radius:16,y:6)
     }
 }

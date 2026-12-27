@@ -142,7 +142,11 @@ struct ReplyPreferences: View {
         Section {
             Toggle("Hide reply previews",isOn:$hide)
         } footer: {
-            Text("Skydive requests an expanded Dynamic Island for replies. Hide previews to keep the text in Skydive. You can always read answers in your inbox.")
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                Text("Replies stay in Skydive. This setting hides text in action reviews.")
+            } else {
+                Text("Skydive requests an expanded Dynamic Island for replies. Hide previews to keep the text in Skydive. You can always read answers in your inbox.")
+            }
         }
     }
 }

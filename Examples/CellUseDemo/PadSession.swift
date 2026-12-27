@@ -192,7 +192,7 @@ struct PadSession: View {
             VStack(spacing:8) {
                 Button { expanded.toggle() } label: {
                     AudioBloom(live:live).frame(width:60,height:56).contentShape(Rectangle())
-                }.accessibilityLabel("Skydive")
+                }.accessibilityLabel("Skydive").accessibilityHint("Show or hide session controls")
                 if live.active {
                     if !live.userCaption.isEmpty {
                         HStack(alignment:.firstTextBaseline,spacing:6) {
